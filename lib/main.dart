@@ -1,127 +1,132 @@
-import 'package:flame/game.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'app/game_screen.dart';
+import 'app/launch_args.dart';
+import 'app/save.dart';
+import 'app/title_screen.dart';
 import 'art/card_sheet.dart';
 import 'art/palette.dart';
 import 'engine/daily.dart';
+import 'engine/perks.dart';
 import 'engine/scoring.dart';
+import 'engine/tour.dart';
 import 'game/fifty_two_game.dart';
+import 'game/haptics.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Uri.base.queryParameters['sheet'] == '1') {
+  final args = launchArgs();
+  if (args['sheet'] == '1') {
     runApp(const Directionality(textDirection: TextDirection.ltr, child: CardSheet()));
     return;
   }
-  runApp(const FiftyTwoApp());
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await Save.load();
+  Haptics.enabled = Save.instance.haptics;
+  runApp(FiftyTwoApp(args: args));
 }
 
-/// Picks the deal. Web builds accept ?seed=123 (practice) or ?date=2026-11-28.
-Deal initialDeal() {
-  final q = Uri.base.queryParameters;
-  final seed = int.tryParse(q['seed'] ?? '');
-  if (seed != null) {
-    final rule = q['rule'] == 'pairs' ? RuleCard.pairsZero : RuleCard.flushDouble;
-    return practiceDeal(seed, rule);
-  }
-  final date = DateTime.tryParse(q['date'] ?? '') ?? DateTime.now();
-  return dailyDeal(date);
-}
-
-class FiftyTwoApp extends StatefulWidget {
-  const FiftyTwoApp({super.key});
-
-  @override
-  State<FiftyTwoApp> createState() => _FiftyTwoAppState();
-}
-
-class _FiftyTwoAppState extends State<FiftyTwoApp> {
-  late final FiftyTwoGame game = FiftyTwoGame(deal: initialDeal());
+class FiftyTwoApp extends StatelessWidget {
+  const FiftyTwoApp({super.key, this.args = const {}});
+  final Map<String, String> args;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Fifty-Two',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
-      home: Scaffold(
-        backgroundColor: Palette.tableBottom,
-        body: GameWidget(
-          game: game,
-          overlayBuilderMap: {'end': (context, FiftyTwoGame g) => EndOverlay(game: g)},
-        ),
-      ),
+      theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, scaffoldBackgroundColor: Palette.feltDeep),
+      home: _home(),
     );
+  }
+
+  DateTime? get _date => DateTime.tryParse(args['date'] ?? '');
+
+  /// The first screen. Plain launches get the title screen; launch options
+  /// can jump straight to a deal (?seed=123&rule=pairs, ?date=2026-11-29) or
+  /// to a scripted scene for screenshots (?scene=...).
+  Widget _home() {
+    final seed = int.tryParse(args['seed'] ?? '');
+    if (seed != null) {
+      final rule = args['rule'] == 'pairs' ? RuleCard.pairsZero : RuleCard.flushDouble;
+      return GameScreen(mode: GameMode.practice, deal: practiceDeal(seed, rule));
+    }
+    final scene = args['scene'];
+    if (scene != null) return sceneFor(scene, _date ?? DateTime(2026, 11, 30));
+    if (_date != null) return GameScreen(mode: GameMode.daily, deal: dailyDeal(_date!), date: _date);
+    return TitleScreen(showHowTo: !Save.instance.seenHowTo);
   }
 }
 
-class EndOverlay extends StatelessWidget {
-  const EndOverlay({super.key, required this.game});
-  final FiftyTwoGame game;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = game.state.total, par = game.deal.par;
-    final diff = total - par;
-    final beat = diff >= 0;
-    return ColoredBox(
-      color: const Color(0xB3000000),
-      child: Center(
-        child: Container(
-          width: 320,
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
-          decoration: BoxDecoration(
-            color: const Color(0xFF16262C),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Palette.brass, width: 1.2),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(beat ? 'UNDER THE WIRE' : 'DECK SPENT',
-                  style: const TextStyle(color: Palette.brass, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 3)),
-              const SizedBox(height: 10),
-              Text('$total', style: const TextStyle(color: Palette.ink, fontSize: 56, fontWeight: FontWeight.w900, height: 1)),
-              const SizedBox(height: 6),
-              Text('par $par  ·  ${beat ? '+' : ''}$diff',
-                  style: TextStyle(color: beat ? Palette.good : Palette.bad, fontSize: 16, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(10)),
-                child: Text(game.shareText(),
-                    textAlign: TextAlign.center, style: const TextStyle(color: Palette.inkDim, fontSize: 13, height: 1.5)),
-              ),
-              const SizedBox(height: 16),
-              Row(children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: game.shareText()));
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Copied')));
-                    },
-                    style: OutlinedButton.styleFrom(foregroundColor: Palette.ink, side: const BorderSide(color: Palette.panelLine)),
-                    child: const Text('Copy result'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: game.restart,
-                    style: FilledButton.styleFrom(backgroundColor: Palette.accent, foregroundColor: const Color(0xFF2A1F12)),
-                    child: const Text('Replay deal'),
-                  ),
-                ),
-              ]),
-              TextButton(
-                onPressed: game.newPractice,
-                child: const Text('Practice on a random deal', style: TextStyle(color: Palette.inkDim)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+/// Scripted states for the README screenshots.
+Widget sceneFor(String scene, DateTime date) {
+  void after(double s, void Function() f) => Future<void>.delayed(Duration(milliseconds: (s * 1000).round()), f);
+  switch (scene) {
+    case 'title':
+      return TitleScreen(today: date);
+    case 'howto':
+      return TitleScreen(today: date, showHowTo: true);
+    case 'tour_perk':
+    case 'tour':
+      final t = Tour(seed: 4242);
+      t.finishDeal(999, 1);
+      if (scene == 'tour') {
+        t.pick(t.offer().contains(Perk.extraPeek) ? Perk.extraPeek : t.offer().first);
+        t.finishDeal(999, 1);
+        t.pick(t.offer().contains(Perk.fourthBounty) ? Perk.fourthBounty : t.offer().first);
+      }
+      return GameScreen(
+        mode: GameMode.tour,
+        tour: t,
+        onReady: (g, s) {
+          if (scene == 'tour') after(1.2, () => g.autoplay(2));
+        },
+      );
+    default:
+      final deal = dailyDeal(date);
+      return GameScreen(
+        mode: GameMode.daily,
+        deal: deal,
+        date: date,
+        onReady: (g, s) {
+          switch (scene) {
+            case 'select':
+              after(1.2, () => g.selectCards(g.bestPlay));
+            case 'burn':
+              after(1.0, () => g.autoplay(1));
+              after(1.6, () => g.selectCards([g.state.hand[2]]));
+            case 'burnfx':
+              after(1.0, () => g.autoplay(1));
+              after(1.6, () => g.burnCard(g.state.hand[2]));
+              after(1.95, g.pauseEngine);
+            case 'mid':
+              after(1.0, () => g.autoplay(5));
+              after(1.6, () => g.selectCards(g.bestPlay));
+            case 'tracker':
+              after(1.0, () {
+                g.autoplay(6);
+                g.showTracker = true;
+              });
+            case 'bounty':
+              // Play up to the hand before the bot's first bounty, then play it live.
+              after(0.8, () {
+                for (var i = 0; i < 9; i++) {
+                  final m = g.botMove!;
+                  if (m.odds.option.hitMask != 0) break;
+                  g.autoplay(1);
+                }
+              });
+              after(2.0, g.botPlayAnimated);
+              // Freeze on the payout burst for the screenshot.
+              after(2.95, g.pauseEngine);
+            case 'end':
+              after(1.0, () {
+                g.autoplay(9);
+                g.botPlayAnimated();
+              });
+          }
+        },
+      );
   }
 }

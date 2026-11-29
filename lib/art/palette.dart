@@ -8,6 +8,23 @@ abstract final class Palette {
   static const tableBottom = Color(0xFF0B1B22);
   static const tableLine = Color(0x1AFFFFFF);
 
+  // The card room
+  static const felt = Color(0xFF15434A);
+  static const feltLight = Color(0xFF1F5A5F);
+  static const feltDeep = Color(0xFF071A20);
+  static const lantern = Color(0xFFFFC772);
+  static const walnut = Color(0xFF2B1A10);
+  static const walnutLight = Color(0xFF5A3A22);
+
+  // Burn
+  static const ember = Color(0xFFF2762E);
+  static const emberHot = Color(0xFFFFD66B);
+  static const emberDeep = Color(0xFFB8321C);
+
+  // Bounty
+  static const bounty = Color(0xFFF0C24B);
+  static const bountyDead = Color(0x40F3ECDD);
+
   // Card stock
   static const paper = Color(0xFFF6EFE2);
   static const paperShade = Color(0xFFE9DFCC);
@@ -19,6 +36,14 @@ abstract final class Palette {
     Color(0xFFD2473A),
     Color(0xFFD88B17),
     Color(0xFF1E8A6E),
+  ];
+
+  /// Suit colours on the dark table (spades ink is too dark there).
+  static const suitsOnDark = <Color>[
+    Color(0xFFAEB9DC),
+    Color(0xFFE0675A),
+    Color(0xFFE8A23A),
+    Color(0xFF39B08E),
   ];
 
   // Card back

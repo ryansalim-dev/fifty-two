@@ -26,9 +26,9 @@ class Bounty {
 
   /// A short label for the bounty strip.
   String get short => switch (kind) {
-        BountyKind.suitFlush => '${suitSymbols[param]} FLUSH',
-        BountyKind.straightThru => 'STRAIGHT ∋ ${rankLabel(param)}',
-        BountyKind.setOf => 'THREE ${rankLabel(param)}s',
+        BountyKind.suitFlush => '${suitNames[param].toUpperCase()} FLUSH',
+        BountyKind.straightThru => 'STRAIGHT W/ ${rankLabel(param)}',
+        BountyKind.setOf => 'THREE ${rankLabel(param)}s+',
         BountyKind.noFace => 'NO-FACE STRAIGHT+',
         BountyKind.fullHouse => 'FULL HOUSE',
       };

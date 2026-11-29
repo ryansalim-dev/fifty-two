@@ -1,0 +1,308 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show compute;
+import 'package:material_ui/material_ui.dart';
+
+import '../art/card_art.dart';
+import '../art/palette.dart';
+import '../art/table.dart';
+import '../engine/cards.dart';
+import '../engine/daily.dart';
+import '../engine/tour.dart';
+import '../game/fifty_two_game.dart' show GameMode;
+import 'game_screen.dart';
+import 'how_to.dart';
+import 'save.dart';
+import 'widgets.dart';
+
+Deal _dailyIsolate(DateTime d) => dailyDeal(d);
+
+/// Daily deal for a date, curated off the UI thread where the platform allows.
+Future<Deal> loadDaily(DateTime d) => compute(_dailyIsolate, DateTime(d.year, d.month, d.day));
+
+class TitleScreen extends StatefulWidget {
+  const TitleScreen({super.key, this.today, this.showHowTo = false});
+  final DateTime? today;
+  final bool showHowTo;
+
+  @override
+  State<TitleScreen> createState() => _TitleScreenState();
+}
+
+class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _clock = AnimationController(vsync: this, duration: const Duration(seconds: 30))..repeat();
+  late DateTime _today = widget.today ?? DateTime.now();
+  late Future<Deal> _daily = loadDaily(_today);
+  late bool _howTo = widget.showHowTo;
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(Widget page) async {
+    await Navigator.of(context).push(fadeRoute(page));
+    if (!mounted) return;
+    // The day may have rolled over while playing.
+    final now = widget.today ?? DateTime.now();
+    if (dateKey(now) != dateKey(_today)) {
+      _today = now;
+      _daily = loadDaily(_today);
+    }
+    setState(() {});
+  }
+
+  Future<void> _playDaily() async {
+    final deal = await _daily;
+    if (!mounted) return;
+    await _open(GameScreen(mode: GameMode.daily, deal: deal, date: _today));
+  }
+
+  Future<void> _playTour() async {
+    var tour = Save.instance.tour;
+    if (tour == null || tour.isOver) {
+      tour = Tour(seed: math.Random().nextInt(1 << 30));
+      await Save.instance.saveTour(tour);
+    }
+    if (!mounted) return;
+    await _open(GameScreen(mode: GameMode.tour, tour: tour));
+  }
+
+  Future<void> _playPractice() async => _open(const GameScreen(mode: GameMode.practice));
+
+  @override
+  Widget build(BuildContext context) {
+    final save = Save.instance;
+    final tour = save.tour;
+    final tourSub = tour != null && !tour.isOver
+        ? 'Continue · deal ${tour.dealIndex + 1} of $tourLength · ${tour.perks.length} perk${tour.perks.length == 1 ? '' : 's'}'
+        : (save.bestTourCleared > 0 ? 'Best: $tourLength deals, you cleared ${save.bestTourCleared}' : '8 deals · rising par · perks');
+    return Scaffold(
+      backgroundColor: Palette.feltDeep,
+      body: TableBackdrop(
+        child: Stack(fit: StackFit.expand, children: [
+          AnimatedBuilder(animation: _clock, builder: (_, _) => CustomPaint(painter: _MotesPainter(_clock.value))),
+          SafeArea(
+            child: LayoutBuilder(builder: (context, box) {
+              final tight = box.maxHeight < 700;
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: Column(children: [
+                  SizedBox(height: tight ? 4 : 18),
+                  SizedBox(
+                    height: tight ? 110 : 140,
+                    child: AnimatedBuilder(
+                      animation: _clock,
+                      builder: (_, _) => CustomPaint(
+                        size: Size.infinite,
+                        painter: _EmblemPainter(_clock.value),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const BrassText('FIFTY-TWO', size: 46, spacing: 5),
+                  const SizedBox(height: 10),
+                  const Text('ONE DECK  ·  NO RESHUFFLE  ·  BEAT PAR',
+                      style: TextStyle(color: Palette.inkDim, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 2.2)),
+                  Expanded(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 900),
+                      curve: Curves.easeOutBack,
+                      builder: (_, t, _) => AnimatedBuilder(
+                        animation: _clock,
+                        builder: (_, _) => CustomPaint(size: Size.infinite, painter: _FanPainter(t, _clock.value)),
+                      ),
+                    ),
+                  ),
+                  FutureBuilder<Deal>(
+                    future: _daily,
+                    builder: (context, snap) {
+                      final d = snap.data;
+                      final best = save.dailyBest(_today);
+                      final sub = d == null
+                          ? 'Shuffling today\'s deck…'
+                          : '${shortDate(_today)} · ${d.rule.title} · par ${d.par}${best != null ? ' · best $best' : ''}';
+                      return PlaqueButton(
+                        label: 'DAILY DEAL',
+                        sub: sub,
+                        leading: const _MiniIcon(_IconKind.sun),
+                        onTap: d == null ? null : _playDaily,
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  PlaqueButton(
+                    label: tour != null && !tour.isOver ? 'CONTINUE TOUR' : 'TOUR',
+                    sub: tourSub,
+                    style: PlaqueStyle.glass,
+                    leading: const _MiniIcon(_IconKind.flag),
+                    onTap: _playTour,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                      child: PlaqueButton(
+                        label: 'PRACTICE',
+                        height: 52,
+                        style: PlaqueStyle.glass,
+                        onTap: _playPractice,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: PlaqueButton(
+                        label: 'HOW TO PLAY',
+                        height: 52,
+                        style: PlaqueStyle.glass,
+                        onTap: () => setState(() => _howTo = true),
+                      ),
+                    ),
+                  ]),
+                  SizedBox(height: tight ? 8 : 18),
+                  Text(
+                    save.dailyStreak > 1 ? 'Daily streak: ${save.dailyStreak} days' : 'A new deal every day',
+                    style: const TextStyle(color: Palette.inkFaint, fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                ]),
+              );
+            }),
+          ),
+          if (_howTo)
+            HowToPlay(onDone: () {
+              Save.instance.markSeenHowTo();
+              setState(() => _howTo = false);
+            }),
+        ]),
+      ),
+    );
+  }
+}
+
+class _EmblemPainter extends CustomPainter {
+  _EmblemPainter(this.t);
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = math.min(size.height * 0.34, 50.0);
+    Emblem.draw(canvas, Offset(size.width / 2, size.height / 2), r,
+        spin: t * math.pi * 2 / 8, glow: 0.8 + 0.2 * math.sin(t * math.pi * 2 * 6));
+  }
+
+  @override
+  bool shouldRepaint(covariant _EmblemPainter old) => old.t != t;
+}
+
+/// A fan of the court cards and an ace, breathing slightly.
+class _FanPainter extends CustomPainter {
+  _FanPainter(this.enter, this.t);
+  final double enter;
+  final double t;
+
+  static final _cards = [cardOf(11, 3), cardOf(12, 2), cardOf(14, 0), cardOf(13, 1), cardOf(10, 1)];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cw = math.min(size.width * 0.27, size.height * 0.62 / CardArt.aspect);
+    final ch = cw * CardArt.aspect;
+    final pivot = Offset(size.width / 2, size.height * 0.5 + ch * 1.15);
+    final breathe = math.sin(t * math.pi * 2 * 3) * 0.015;
+    final order = [0, 4, 1, 3, 2]; // draw outer cards first, the ace on top
+    for (final i in order) {
+      final k = (i - 2).toDouble();
+      final a = k * (0.24 + breathe) * enter;
+      canvas.save();
+      canvas.translate(pivot.dx, pivot.dy);
+      canvas.rotate(a);
+      final r = Rect.fromCenter(center: Offset(0, -ch * 1.15 - (i == 2 ? 10 * enter : 0)), width: cw, height: ch);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(r.shift(const Offset(0, 6)), Radius.circular(cw * 0.09)),
+          Paint()
+            ..color = const Color(0x77000000)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+      CardArt.draw(canvas, r, card: _cards[i]);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FanPainter old) => old.t != t || old.enter != enter;
+}
+
+/// Dust drifting up through the lantern light.
+class _MotesPainter extends CustomPainter {
+  _MotesPainter(this.t);
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rnd = math.Random(7);
+    final p = Paint()..blendMode = BlendMode.plus;
+    for (var i = 0; i < 46; i++) {
+      final x0 = rnd.nextDouble() * size.width;
+      final speed = 0.3 + rnd.nextDouble() * 0.7;
+      final phase = rnd.nextDouble();
+      final y = size.height * (1 - ((t * speed * 3 + phase) % 1.0));
+      final x = x0 + math.sin((t * 6 + phase) * math.pi * 2) * 12;
+      final r = 0.8 + rnd.nextDouble() * 1.6;
+      final a = 0.15 + 0.35 * math.sin(((t * 4 + phase) % 1) * math.pi);
+      p.color = Palette.lantern.withValues(alpha: a * (1 - y / size.height * 0.6));
+      canvas.drawCircle(Offset(x, y), r, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MotesPainter old) => old.t != t;
+}
+
+enum _IconKind { sun, flag }
+
+class _MiniIcon extends StatelessWidget {
+  const _MiniIcon(this.kind);
+  final _IconKind kind;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(width: 34, height: 34, child: CustomPaint(painter: _MiniIconPainter(kind)));
+}
+
+class _MiniIconPainter extends CustomPainter {
+  _MiniIconPainter(this.kind);
+  final _IconKind kind;
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final c = Offset(s.width / 2, s.height / 2);
+    switch (kind) {
+      case _IconKind.sun:
+        final p = Paint()
+          ..color = const Color(0xFF2A1F12)
+          ..strokeWidth = 2.2
+          ..strokeCap = StrokeCap.round;
+        for (var i = 0; i < 12; i++) {
+          final a = i * math.pi / 6;
+          final d = Offset(math.cos(a), math.sin(a));
+          canvas.drawLine(c + d * 10, c + d * (i.isEven ? 16 : 13.5), p);
+        }
+        canvas.drawCircle(c, 8, Paint()..color = const Color(0xFF2A1F12));
+      case _IconKind.flag:
+        final p = Paint()
+          ..color = Palette.brass
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(c + const Offset(-9, 14), c + const Offset(-9, -14), p);
+        final flag = Path()
+          ..moveTo(c.dx - 9, c.dy - 13)
+          ..quadraticBezierTo(c.dx, c.dy - 17, c.dx + 12, c.dy - 11)
+          ..lineTo(c.dx + 12, c.dy)
+          ..quadraticBezierTo(c.dx, c.dy - 6, c.dx - 9, c.dy - 2)
+          ..close();
+        canvas.drawPath(flag, Paint()..color = Palette.brass);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}

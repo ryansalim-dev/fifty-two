@@ -10,7 +10,7 @@ import '../engine/cards.dart';
 
 /// One playing card on the table. Draws the procedural art, lifts when
 /// selected, and can flip from back to face.
-class CardComponent extends PositionComponent with TapCallbacks {
+class CardComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   CardComponent(this.card, {required Vector2 size, this.onTap, bool faceUp = true})
       : _flip = faceUp ? 1 : 0,
         super(size: size, anchor: Anchor.center);
@@ -18,9 +18,23 @@ class CardComponent extends PositionComponent with TapCallbacks {
   final CardId card;
   void Function(CardComponent)? onTap;
 
+  /// Drag hooks: the game decides what a drop means (a burn, or nothing).
+  void Function(CardComponent)? onDragBegin;
+  void Function(CardComponent)? onDragMove;
+  void Function(CardComponent)? onDrop;
+  bool draggable = false;
+  bool dragging = false;
+
   bool selected = false;
   bool interactive = false;
   double opacity = 1;
+
+  /// 0..1: a warm glow, e.g. a card that fits an open bounty, or a drop target.
+  double glow = 0;
+
+  /// 0..1: the card scorches and curls away (a burn).
+  double char = 0;
+  double tilt = 0;
 
   double _flip; // 0 = back, 1 = face
   double _flipTarget = 1;
@@ -58,7 +72,12 @@ class CardComponent extends PositionComponent with TapCallbacks {
 
   @override
   void render(Canvas canvas) {
-    final lift = _lift * size.y * 0.22;
+    if (tilt != 0) {
+      canvas.translate(size.x / 2, size.y / 2);
+      canvas.rotate(tilt);
+      canvas.translate(-size.x / 2, -size.y / 2);
+    }
+    final lift = dragging ? 0.0 : _lift * size.y * 0.22;
     final squash = (math.cos(_flip * math.pi)).abs(); // 1 -> 0 -> 1 across the flip
     final faceUp = _flip > 0.5;
     final w = size.x * squash;
@@ -75,7 +94,29 @@ class CardComponent extends PositionComponent with TapCallbacks {
     if (opacity < 1) {
       canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, opacity));
     }
+    if (glow > 0) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect.inflate(3), Radius.circular(size.x * 0.12)),
+        Paint()
+          ..color = const Color(0xFFFFC772).withValues(alpha: 0.55 * glow)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+      );
+    }
     CardArt.draw(canvas, rect, card: card, faceUp: faceUp);
+    if (char > 0) {
+      // Scorch from the bottom up, with a hot edge.
+      final h = rect.height * char;
+      final burnt = Rect.fromLTWH(rect.left, rect.bottom - h, rect.width, h);
+      canvas.save();
+      canvas.clipRRect(RRect.fromRectAndRadius(rect, Radius.circular(size.x * 0.09)));
+      canvas.drawRect(burnt, Paint()..color = const Color(0xFF1A0E08).withValues(alpha: 0.92));
+      canvas.drawRect(
+          Rect.fromLTWH(rect.left, burnt.top - 4, rect.width, 8),
+          Paint()
+            ..color = const Color(0xFFFF9A3C)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+      canvas.restore();
+    }
     if (selected) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect.inflate(1.5), Radius.circular(size.x * 0.1)),
@@ -98,6 +139,71 @@ class CardComponent extends PositionComponent with TapCallbacks {
   @override
   void onTapUp(TapUpEvent event) {
     if (interactive) onTap?.call(this);
+  }
+
+  Vector2? _home;
+
+  @override
+  void onDragStart(DragStartEvent event) {
+    super.onDragStart(event);
+    if (!interactive || !draggable) return;
+    dragging = true;
+    _move = null;
+    _home = position.clone();
+    priority = 400;
+    onDragBegin?.call(this);
+  }
+
+  @override
+  void onDragUpdate(DragUpdateEvent event) {
+    if (!dragging) return;
+    position += event.localDelta;
+    tilt = (tilt + event.localDelta.x * 0.004).clamp(-0.25, 0.25);
+    onDragMove?.call(this);
+  }
+
+  @override
+  void onDragEnd(DragEndEvent event) {
+    super.onDragEnd(event);
+    if (!dragging) return;
+    dragging = false;
+    tilt = 0;
+    onDrop?.call(this);
+  }
+
+  @override
+  void onDragCancel(DragCancelEvent event) {
+    super.onDragCancel(event);
+    if (!dragging) return;
+    dragging = false;
+    tilt = 0;
+    if (_home != null) moveTo(_home!, duration: 0.2);
+  }
+
+  /// Move back to where the drag started.
+  void snapHome() {
+    if (_home != null) moveTo(_home!, duration: 0.22);
+  }
+}
+
+/// Scorches a card, lifts it a little and removes it: the burn.
+class BurnAway extends Component {
+  BurnAway(this.card, {this.duration = 0.55});
+  final CardComponent card;
+  final double duration;
+  double _t = 0;
+
+  @override
+  void update(double dt) {
+    _t += dt;
+    final k = (_t / duration).clamp(0.0, 1.0);
+    card.char = k;
+    card.opacity = 1 - k * k;
+    card.tilt = k * 0.3;
+    if (_t >= duration) {
+      card.removeFromParent();
+      removeFromParent();
+    }
   }
 }
 
