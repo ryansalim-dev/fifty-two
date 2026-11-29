@@ -1,23 +1,42 @@
 import 'game_state.dart';
+import 'perks.dart';
 import 'scoring.dart';
 
 /// A curated deal: seed, rule card and par.
 class Deal {
-  const Deal({required this.seed, required this.rule, required this.parHands, required this.label});
+  const Deal({
+    required this.seed,
+    required this.rule,
+    required this.parHands,
+    required this.label,
+    this.loadout = Loadout.none,
+    this.parScale = 1.0,
+  });
   final int seed;
   final RuleCard rule;
-  /// The planner bot's points per hand; [par] is their sum.
+
+  /// The par bot's points per hand, playing with no perks.
   final List<int> parHands;
-  int get par => parHands.fold(0, (a, b) => a + b);
   final String label;
+
+  /// Tour perks in play. The daily and practice deals have none.
+  final Loadout loadout;
+
+  /// Tour par rises deal by deal: par is the bot's score times this.
+  final double parScale;
+
+  int get par => pace(parHands.length);
+
+  /// Where par stands after [hands] hands.
+  int pace(int hands) => (parHands.take(hands).fold(0, (a, b) => a + b) * parScale).round();
 }
 
-/// Par bands from the playtest (planner bot, 400 deals each): roughly the
-/// 30th to 90th percentile. Deals outside the band are skipped so the daily
+/// Par bands (par bot with burns and bounties, 400 deals each, from
+/// `dart run tool/bands.dart 400`): roughly the 30th to 90th percentile. Deals outside the band are skipped so the daily
 /// never lands on a brutal or a free deal.
 const Map<RuleCard, (int, int)> parBand = {
-  RuleCard.flushDouble: (82, 150),
-  RuleCard.pairsZero: (65, 115),
+  RuleCard.flushDouble: (132, 220),
+  RuleCard.pairsZero: (115, 180),
 };
 
 int dateKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
