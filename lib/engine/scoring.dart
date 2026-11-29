@@ -1,3 +1,4 @@
+import 'bounties.dart';
 import 'cards.dart';
 
 /// Hand categories, weakest first. Ported from playtest/sim.py.
@@ -43,12 +44,15 @@ bool _isStraight(List<int> ranks) {
   return false;
 }
 
+/// Category of a played hand. Normally 5 cards; a short last hand (after a
+/// third burn) has fewer, and then only rank hands count: no straight or flush.
 HandCat category(List<CardId> five) {
-  assert(five.length == 5);
+  assert(five.isNotEmpty && five.length <= 5);
   final ranks = [for (final c in five) rankOf(c)];
+  final full = five.length == 5;
   final suit0 = suitOf(five[0]);
-  final flush = five.every((c) => suitOf(c) == suit0);
-  final straight = _isStraight(ranks);
+  final flush = full && five.every((c) => suitOf(c) == suit0);
+  final straight = full && ranks.toSet().length == 5 && _isStraight(ranks);
   final counts = List<int>.filled(15, 0);
   for (final r in ranks) {
     counts[r]++;
@@ -76,10 +80,13 @@ HandCat category(List<CardId> five) {
   return HandCat.high;
 }
 
-int points(HandCat cat, RuleCard? rule) {
+int points(HandCat cat, RuleCard? rule, {bool flushFever = false}) {
   var p = cat.basePoints;
   if (rule == RuleCard.pairsZero && cat == HandCat.pair) p = 0;
-  if (rule == RuleCard.flushDouble && cat == HandCat.flush) p *= 2;
+  if (cat == HandCat.flush) {
+    // Flush Fever as a rule card and as a tour perk stack: x2, or x3 with both.
+    p *= 1 + (rule == RuleCard.flushDouble ? 1 : 0) + (flushFever ? 1 : 0);
+  }
   return p;
 }
 
@@ -105,13 +112,18 @@ List<List<int>> combos(int n, int k) {
 final List<List<int>> combos7 = combos(7, 5);
 final List<List<int>> combos6 = combos(6, 5);
 
-/// Scores with caches, like the simulator's Scorer.
+/// Scores with caches, like the simulator's Scorer, plus the deal's bounties.
+/// [mask] arguments are the set of bounties still open (bit i = bounty i).
 class Scorer {
-  Scorer(this.rule);
+  Scorer(this.rule, {this.flushFever = false, this.bounties = const []});
   final RuleCard? rule;
+  final bool flushFever;
+  final List<Bounty> bounties;
 
   final Map<int, HandCat> _catCache = {};
-  final Map<int, int> _bestCache = {};
+  // One best-score cache per open-bounty mask: a card key already uses up to
+  // 52 bits, so the mask can't be packed into it on the web.
+  final Map<int, Map<int, int>> _bestCache = {};
 
   // Card sets keyed by a sum of powers of two: exact on the web up to 2^52.
   static final List<int> _bit = () {
@@ -135,32 +147,62 @@ class Scorer {
   HandCat cat(List<CardId> five) =>
       _catCache.putIfAbsent(keyOf(five), () => category(five));
 
-  int score(List<CardId> five) => points(cat(five), rule);
+  int pointsOf(HandCat c) => points(c, rule, flushFever: flushFever);
 
-  /// Best score from any 5 of [cards] (up to 7 cards).
-  int bestOf(List<CardId> cards) {
-    if (cards.length < 5) return 0;
-    if (cards.length == 5) return score(cards);
+  /// Hand points only, no bounties.
+  int score(List<CardId> five) => pointsOf(cat(five));
+
+  /// Bounties in [mask] that this play would pay, as a mask.
+  int hits(List<CardId> five, HandCat c, int mask) {
+    var out = 0;
+    for (var i = 0; i < bounties.length; i++) {
+      if (mask & _bit[i] != 0 && bounties[i].hit(five, c)) out |= _bit[i];
+    }
+    return out;
+  }
+
+  int bonusOf(int hitMask) {
+    var b = 0;
+    for (var i = 0; i < bounties.length; i++) {
+      if (hitMask & _bit[i] != 0) b += bounties[i].reward;
+    }
+    return b;
+  }
+
+  /// Points for a play including any bounties it pays.
+  int value(List<CardId> five, int mask) {
+    final c = cat(five);
+    final p = pointsOf(c);
+    if (mask == 0) return p;
+    return p + bonusOf(hits(five, c, mask));
+  }
+
+  /// Best value from any 5 of [cards] (all of them if 5 or fewer).
+  int bestOf(List<CardId> cards, [int mask = 0]) {
+    if (cards.isEmpty) return 0;
+    if (cards.length <= 5) return value(cards, mask);
+    final cache = _bestCache.putIfAbsent(mask, () => {});
     final key = keyOf(cards);
-    final hit = _bestCache[key];
+    final hit = cache[key];
     if (hit != null) return hit;
     final table = cards.length == 7 ? combos7 : (cards.length == 6 ? combos6 : combos(cards.length, 5));
     var best = -1000000; // not `-1 << 30`: on the web that is a large positive number
     for (final idx in table) {
-      final s = score([for (final i in idx) cards[i]]);
+      final s = value([for (final i in idx) cards[i]], mask);
       if (s > best) best = s;
     }
-    _bestCache[key] = best;
+    cache[key] = best;
     return best;
   }
 
-  HandCat bestCatOf(List<CardId> cards) {
+  HandCat bestCatOf(List<CardId> cards, [int mask = 0]) {
+    if (cards.length <= 5) return cards.isEmpty ? HandCat.high : cat(cards);
     final table = cards.length == 7 ? combos7 : combos(cards.length, 5);
     var best = HandCat.high;
     var bestPts = -1;
     for (final idx in table) {
       final five = [for (final i in idx) cards[i]];
-      final s = score(five);
+      final s = value(five, mask);
       if (s > bestPts) {
         bestPts = s;
         best = cat(five);

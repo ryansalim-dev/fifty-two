@@ -2,36 +2,55 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
+import 'package:flame/events.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/painting.dart' show TextStyle, FontWeight, TextAlign;
+import 'package:flutter/painting.dart' show TextStyle, FontWeight, TextAlign, TextPainter;
 
-import '../art/palette.dart';
 import '../art/card_art.dart';
+import '../art/palette.dart';
+import '../art/table.dart';
+import '../art/suits.dart';
+import '../engine/bounties.dart';
 import '../engine/cards.dart';
 import '../engine/daily.dart';
 import '../engine/game_state.dart';
+import '../engine/perks.dart';
 import '../engine/planner.dart';
+import '../engine/rng.dart';
 import '../engine/scoring.dart';
 import 'card_component.dart';
+import 'fx.dart';
+import 'haptics.dart';
 import 'ui.dart';
 
 enum SortMode { dealt, rank, suit }
 
-/// The whole prototype is one screen, laid out on a fixed 390 x 844 canvas
-/// (an iPhone 14/15 in points) and letterboxed on other sizes.
+enum GameMode { daily, tour, practice }
+
+/// The table, laid out on a fixed 390 x 844 canvas (an iPhone in points) and
+/// letterboxed on other sizes.
 class FiftyTwoGame extends FlameGame {
-  FiftyTwoGame({required this.deal})
+  FiftyTwoGame({required this.deal, required this.mode, this.onFinished, this.onMenu, this.onHelp})
       : super(camera: CameraComponent.withFixedResolution(width: 390, height: 844));
 
   Deal deal;
+  final GameMode mode;
   late GameState state;
 
+  /// Called once the last hand's animations finish.
+  final void Function(FiftyTwoGame game)? onFinished;
+  final void Function()? onMenu;
+  final void Function()? onHelp;
+
   static const double w = 390;
+  static const double h = 844;
   static final Vector2 handCard = Vector2(74, 104);
-  static final Vector2 peekCard = Vector2(52, 73);
-  static const double handY = 626; // card centres
-  static const double peekY = 214;
-  static final Vector2 deckPos = Vector2(344, peekY);
+  static const double handY = 618; // card centres
+  static const double trayX = 124, trayY = 166, trayW = 250, trayH = 132;
+  static const double peekY = trayY + 70;
+  static final Vector2 deckPos = Vector2(trayX + trayW - 36, peekY);
+  static const double bountyY = 308, historyY = 366, oddsY = 414, oddsH = 112;
+  static const double stageY = 470;
 
   final Map<CardId, CardComponent> _cards = {};
   final List<CardId> _selected = [];
@@ -39,13 +58,23 @@ class FiftyTwoGame extends FlameGame {
   double _bestTotal = 1;
   SortMode sort = SortMode.dealt;
   bool _busy = false;
+  bool _showTracker = false;
+  double _shownScore = 0;
+  double _clock = 0;
+  double _shake = 0;
+  String? _tip;
+  double _tipT = 0;
+  bool _dragOverTray = false;
+  final List<double> _bountyFlash = [0, 0, 0, 0];
 
   late Button _playButton;
   late Button _sortButton;
+  late Button _burnButton;
   late RuleCardComponent _ruleCard;
+  late final Sparks sparks = Sparks()..priority = 920;
 
   @override
-  Color backgroundColor() => Palette.tableBottom;
+  Color backgroundColor() => Palette.feltDeep;
 
   @override
   Future<void> onLoad() async {
@@ -54,18 +83,37 @@ class FiftyTwoGame extends FlameGame {
     _startDeal(deal);
   }
 
+  Vector2 get _peekCard {
+    final n = state.peekCount;
+    const avail = trayW - 20 - 66.0;
+    final cw = math.min(52.0, (avail - (n - 1) * 6) / n);
+    return Vector2(cw, cw * CardArt.aspect);
+  }
+
   void _buildStatic() {
-    world.add(Painted(position: Vector2.zero(), size: Vector2(w, 844), painter: _paintTable)..priority = -10);
-    world.add(Painted(position: Vector2.zero(), size: Vector2(w, 140), painter: _paintHeader));
-    _ruleCard = RuleCardComponent(deal.rule, position: Vector2(16, 150), size: Vector2(108, 146));
+    world.add(Painted(position: Vector2.zero(), size: Vector2(w, h), painter: _paintTable)..priority = -10);
+    world.add(Painted(position: Vector2.zero(), size: Vector2(w, 160), painter: _paintHud));
+    world.add(_Tap(Vector2(14, 44), Vector2(40, 40), () => onMenu?.call(), _paintMenuIcon));
+    world.add(_Tap(Vector2(w - 54, 44), Vector2(40, 40), () => onHelp?.call(), _paintHelpIcon));
+    _ruleCard = RuleCardComponent(deal.rule, position: Vector2(16, trayY), size: Vector2(96, trayH));
     world.add(_ruleCard);
-    world.add(Painted(position: Vector2(136, 150), size: Vector2(238, 146), painter: _paintPeekFrame)..priority = -1);
-    world.add(Painted(position: Vector2(16, 312), size: Vector2(w - 32, 44), painter: _paintHistory));
-    world.add(Painted(position: Vector2(16, 368), size: Vector2(w - 32, 150), painter: _paintOdds));
-    world.add(Painted(position: Vector2(16, 700), size: Vector2(w - 32, 28), painter: _paintSelection));
-    _sortButton = Button('SORT: DEALT', position: Vector2(16, 744), size: Vector2(112, 52), onPressed: _cycleSort, primary: false);
-    _playButton = Button('PLAY 5', position: Vector2(140, 744), size: Vector2(w - 156, 52), onPressed: _play);
-    world.addAll([_sortButton, _playButton]);
+    world.add(Painted(position: Vector2(trayX, trayY), size: Vector2(trayW, trayH), painter: _paintTray)..priority = -1);
+    world.add(_Tap(Vector2(16, bountyY), Vector2(w - 32, 50), _tapBounties, _paintBounties));
+    world.add(Painted(position: Vector2(16, historyY), size: Vector2(w - 32, 40), painter: _paintHistory));
+    world.add(_Tap(Vector2(16, oddsY), Vector2(w - 32, oddsH), () {
+      _showTracker = !_showTracker;
+      Haptics.tap();
+    }, _paintOdds));
+    world.add(Painted(position: Vector2(16, 682), size: Vector2(w - 32, 32), painter: _paintSelection)..priority = 500);
+    _sortButton = Button('SORT', position: Vector2(16, 730), size: Vector2(74, 52), onPressed: _cycleSort, primary: false);
+    _burnButton = Button('BURN',
+        position: Vector2(98, 730),
+        size: Vector2(104, 52),
+        onPressed: _burnSelected,
+        style: ButtonStyle52.ember,
+        icon: (c, at, on) => Icons52.flame(c, at, 18, lit: on, flicker: _clock));
+    _playButton = Button('PLAY 5', position: Vector2(210, 730), size: Vector2(w - 226, 52), onPressed: _play);
+    world.addAll([_sortButton, _burnButton, _playButton, sparks]);
   }
 
   void _startDeal(Deal d) {
@@ -76,34 +124,111 @@ class FiftyTwoGame extends FlameGame {
     }
     _cards.clear();
     _selected.clear();
-    state = GameState(seed: d.seed, rule: d.rule);
+    _shownScore = 0;
+    state = GameState(seed: d.seed, rule: d.rule, loadout: d.loadout);
+    _sync(initial: true);
+    Haptics.light();
+  }
+
+  void restart() => _startDeal(deal);
+
+  // ------------------------------------------------------------- scripting
+  // Used by scripted launches (screenshots) and handy for debugging.
+
+  /// Play [hands] hands as the par bot, instantly.
+  void autoplay(int hands) {
+    for (var i = 0; i < hands && !state.isOver; i++) {
+      final m = botMove!;
+      if (m.burn != null) state.burn(m.burn!);
+      state.play(m.odds.option.play);
+    }
+    for (final c in _cards.values) {
+      c.removeFromParent();
+    }
+    _cards.clear();
+    _selected.clear();
+    _shownScore = state.total.toDouble();
     _sync(initial: true);
   }
 
-  void restart() {
-    overlays.remove('end');
-    _startDeal(deal);
+  /// The par bot's move here, or null at the end.
+  Move? get botMove => state.isOver ? null : state.botMove(Rng(state.seed + state.turn));
+
+  /// Select exactly these cards.
+  void selectCards(List<CardId> cards) {
+    final inHand = state.hand.toSet();
+    _selected
+      ..clear()
+      ..addAll(cards.where(inHand.contains));
+    for (final c in _cards.values) {
+      c.selected = _selected.contains(c.card);
+    }
+    _refreshButtons();
   }
 
-  void newPractice() {
-    overlays.remove('end');
-    final seed = math.Random().nextInt(900000) + 100000;
-    _startDeal(practiceDeal(seed, RuleCard.values[seed % RuleCard.values.length]));
+  /// The best play of the current hand with no burn, by the hint planner.
+  List<CardId> get bestPlay {
+    final o = _odds.isEmpty ? null : _odds.reduce((a, b) => b.total > a.total ? b : a);
+    return o?.option.play ?? const [];
+  }
+
+  /// Make the bot's move with the full animation.
+  void botPlayAnimated() {
+    final m = botMove;
+    if (m == null) return;
+    if (m.burn != null) _burn(m.burn!);
+    selectCards(m.odds.option.play);
+    _play();
+  }
+
+  set showTracker(bool v) => _showTracker = v;
+
+  /// Burn a card with the full animation.
+  void burnCard(CardId c) {
+    if (state.canBurn && state.hand.contains(c)) _burn(c);
+  }
+
+  void loadDeal(Deal d) => _startDeal(d);
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _clock += dt;
+    // Score counts up toward the real total.
+    final target = state.total.toDouble();
+    if (_shownScore < target) _shownScore = math.min(target, _shownScore + math.max(30, (target - _shownScore) * 4) * dt);
+    if (_shownScore > target) _shownScore = target;
+    for (var i = 0; i < _bountyFlash.length; i++) {
+      _bountyFlash[i] = math.max(0, _bountyFlash[i] - dt);
+    }
+    if (_tipT > 0) {
+      _tipT -= dt;
+      if (_tipT <= 0) _tip = null;
+    }
+    // Screen shake for big hands.
+    if (_shake > 0) {
+      _shake = math.max(0, _shake - dt * 2.5);
+      final a = _shake * 7;
+      camera.viewfinder.position = Vector2(math.sin(_clock * 71) * a, math.cos(_clock * 53) * a);
+    } else if (camera.viewfinder.position != Vector2.zero()) {
+      camera.viewfinder.position = Vector2.zero();
+    }
+    _burnButton.icon = (c, at, on) => Icons52.flame(c, at, 18, lit: on, flicker: _clock);
   }
 
   // ------------------------------------------------------------- layout
 
   List<CardId> get _displayHand {
-    final h = List<CardId>.of(state.hand);
+    final hd = List<CardId>.of(state.hand);
     switch (sort) {
       case SortMode.dealt:
         break;
       case SortMode.rank:
-        h.sort((a, b) => rankOf(a) != rankOf(b) ? rankOf(a) - rankOf(b) : suitOf(a) - suitOf(b));
+        hd.sort((a, b) => rankOf(a) != rankOf(b) ? rankOf(a) - rankOf(b) : suitOf(a) - suitOf(b));
       case SortMode.suit:
-        h.sort((a, b) => suitOf(a) != suitOf(b) ? suitOf(a) - suitOf(b) : rankOf(a) - rankOf(b));
+        hd.sort((a, b) => suitOf(a) != suitOf(b) ? suitOf(a) - suitOf(b) : rankOf(a) - rankOf(b));
     }
-    return h;
+    return hd;
   }
 
   Vector2 _handSlot(int i, int n) {
@@ -117,35 +242,45 @@ class FiftyTwoGame extends FlameGame {
     return Vector2(x0 + step * i, handY + t * t * 8);
   }
 
-  Vector2 _peekSlot(int i) => Vector2(136 + 10 + peekCard.x / 2 + i * (peekCard.x + 4), peekY);
+  Vector2 _peekSlot(int i) {
+    final pc = _peekCard;
+    return Vector2(trayX + 10 + pc.x / 2 + i * (pc.x + 6), peekY + 4);
+  }
 
   /// Bring every card component in line with [state], animating moves.
-  void _sync({bool initial = false}) {
+  void _sync({bool initial = false, double dealDelay = 0}) {
     final hand = _displayHand;
     final peek = state.peek;
     final live = {...hand, ...peek};
+    final pc = _peekCard;
 
     for (final id in _cards.keys.toList()) {
-      if (!live.contains(id)) _cards.remove(id);
+      if (!live.contains(id)) _cards.remove(id)?.removeFromParent();
     }
 
+    var dealt = 0;
     for (var i = 0; i < hand.length; i++) {
       final id = hand[i];
       final slot = _handSlot(i, hand.length);
       var c = _cards[id];
       if (c == null) {
-        c = CardComponent(id, size: handCard.clone(), onTap: _toggle, faceUp: !initial)
-          ..position = deckPos.clone();
+        c = CardComponent(id, size: pc.clone(), faceUp: false)..position = deckPos.clone();
         _cards[id] = c;
         world.add(c);
         c.flipUp();
-        c.moveTo(slot, delay: i * 0.04);
+        c.resizeTo(handCard.clone(), delay: dealDelay + dealt * 0.06);
+        c.moveTo(slot, delay: dealDelay + dealt * 0.06, duration: 0.38);
+        dealt++;
       } else {
-        if (c.size != handCard) c.resizeTo(handCard.clone());
-        c.moveTo(slot, delay: 0.05);
+        if (c.size != handCard) c.resizeTo(handCard.clone(), delay: 0.02);
+        c.moveTo(slot, delay: 0.04);
       }
       c
-        ..onTap = _toggle // peek cards arrive without a handler
+        ..onTap = _toggle
+        ..onDragBegin = _dragBegin
+        ..onDragMove = _dragMove
+        ..onDrop = _drop
+        ..draggable = true
         ..priority = 100 + i
         ..interactive = !state.isOver
         ..selected = _selected.contains(id);
@@ -154,31 +289,48 @@ class FiftyTwoGame extends FlameGame {
       final id = peek[i];
       var c = _cards[id];
       if (c == null) {
-        c = CardComponent(id, size: peekCard.clone(), faceUp: false)..position = deckPos.clone();
+        c = CardComponent(id, size: pc.clone(), faceUp: false)..position = deckPos.clone();
         _cards[id] = c;
         world.add(c);
         c.flipUp();
+      } else if (c.size != pc) {
+        c.resizeTo(pc.clone());
       }
       c
         ..priority = 50 + i
-        ..interactive = false;
-      c.moveTo(_peekSlot(i), delay: 0.25 + i * 0.06);
+        ..interactive = false
+        ..draggable = false;
+      c.moveTo(_peekSlot(i), delay: dealDelay + 0.25 + i * 0.06);
     }
 
     _odds = state.isOver ? const [] : state.odds();
     _bestTotal = _odds.isEmpty ? 1 : _odds.map((o) => o.total).reduce(math.max);
+    if (_bestTotal <= 0) _bestTotal = 1;
     _refreshButtons();
   }
 
   void _refreshButtons() {
+    final n = state.playCount;
     _playButton
-      ..enabled = !_busy && !state.isOver && _selected.length == playSize
-      ..label = state.isOver ? 'DECK DONE' : (_selected.length == playSize ? 'PLAY 5' : 'PICK ${playSize - _selected.length} MORE');
+      ..enabled = !_busy && _fullPick
+      ..pulse = _fullPick
+      ..label = state.isOver ? 'DECK DONE' : (_selected.length == n ? 'PLAY $n' : 'PICK ${n - _selected.length} MORE');
     _sortButton.label = switch (sort) {
-      SortMode.dealt => 'SORT: DEALT',
-      SortMode.rank => 'SORT: RANK',
-      SortMode.suit => 'SORT: SUIT',
+      SortMode.dealt => 'SORT',
+      SortMode.rank => 'RANK',
+      SortMode.suit => 'SUIT',
     };
+    final canBurn = state.canBurn;
+    _burnButton
+      ..enabled = !_busy && canBurn && _selected.length == 1
+      ..label = !canBurn
+          ? (state.burnsLeft == 0 ? 'NO BURNS' : 'BURNED')
+          : (_selected.length == 1 ? 'BURN ${state.burnsLeft}' : 'BURN');
+  }
+
+  void _say(String tip, {double seconds = 2.4}) {
+    _tip = tip;
+    _tipT = seconds;
   }
 
   // ------------------------------------------------------------- input
@@ -188,10 +340,11 @@ class FiftyTwoGame extends FlameGame {
     if (_selected.contains(c.card)) {
       _selected.remove(c.card);
       c.selected = false;
-    } else if (_selected.length < playSize) {
+    } else if (_selected.length < state.playCount) {
       _selected.add(c.card);
       c.selected = true;
     }
+    Haptics.tap();
     _refreshButtons();
   }
 
@@ -206,120 +359,420 @@ class FiftyTwoGame extends FlameGame {
     _refreshButtons();
   }
 
+  /// A full pick: exactly the cards the next play takes.
+  bool get _fullPick => !state.isOver && state.playCount > 0 && _selected.length == state.playCount;
+
+  Rect get _trayRect => const Rect.fromLTWH(trayX, trayY, trayW, trayH);
+
+  void _dragBegin(CardComponent c) {
+    if (!state.canBurn) _say(state.burnsLeft == 0 ? 'No burns left this deck' : 'One burn per hand');
+    Haptics.tap();
+  }
+
+  void _dragMove(CardComponent c) {
+    final over = state.canBurn && !_busy && _trayRect.inflate(10).contains(Offset(c.position.x, c.position.y));
+    if (over != _dragOverTray) {
+      _dragOverTray = over;
+      if (over) Haptics.tap();
+    }
+  }
+
+  void _drop(CardComponent c) {
+    final over = _dragOverTray;
+    _dragOverTray = false;
+    if (over && state.canBurn && !_busy) {
+      _burn(c.card);
+    } else {
+      c.snapHome();
+    }
+  }
+
+  void _burnSelected() {
+    if (_selected.length == 1 && state.canBurn && !_busy) _burn(_selected.first);
+  }
+
+  void _burn(CardId card) {
+    _selected.remove(card);
+    final costs = state.nextBurnCosts;
+    final top = state.peek.first;
+    state.burn(card);
+    final comp = _cards.remove(card);
+    if (comp != null) {
+      comp
+        ..interactive = false
+        ..selected = false
+        ..priority = 450;
+      final at = _peekSlot(0);
+      comp.moveTo(at + Vector2(0, -6), duration: 0.22);
+      comp.resizeTo(_peekCard, duration: 0.22);
+      world.add(TimerComponent(
+          period: 0.2,
+          removeOnFinish: true,
+          onTick: () {
+            sparks.flare(Rect.fromCenter(center: Offset(at.x, at.y), width: _peekCard.x + 10, height: _peekCard.y));
+            sparks.burst(at, count: 18, colors: const [Color(0xFFFFD66B), Color(0xFFF2762E)], speed: 140, gravity: -30);
+            world.add(BurnAway(comp));
+          }));
+    }
+    final incoming = _cards[top];
+    if (incoming != null) {
+      world.add(Ring(incoming.position.clone(), color: Palette.ember, maxR: 40));
+    }
+    Haptics.medium();
+    _say(costs ? 'Burned ${cardLabel(card)}: the last hand is now short' : 'Burned ${cardLabel(card)}, took ${cardLabel(top)}');
+    _sync();
+  }
+
   void _play() {
-    if (_busy || _selected.length != playSize || state.isOver) return;
+    if (_busy || !_fullPick) return;
     _busy = true;
-    final five = List<CardId>.of(_selected);
+    final cards = List<CardId>.of(_selected);
+    // Show the hand in the order it reads best.
+    cards.sort((a, b) => rankOf(a) - rankOf(b));
     _selected.clear();
     final slot = state.turn;
-    state.play(five);
+    final result = state.play(cards);
+    final big = result.cat.index >= HandCat.fullHouse.index;
 
-    // Played cards gather into the history slot and fade.
+    // The hand flies to the middle of the table, holds for a beat with its
+    // call-out, then gathers into its history slot.
+    final stageCard = Vector2(62, 87);
     final target = _historySlotCentre(slot);
-    for (var i = 0; i < five.length; i++) {
-      final c = _cards.remove(five[i]);
+    for (var i = 0; i < cards.length; i++) {
+      final c = _cards.remove(cards[i]);
       if (c == null) continue;
+      final at = Vector2(w / 2 + (i - (cards.length - 1) / 2) * 66, stageY + 10);
       c
         ..interactive = false
         ..selected = false
         ..priority = 300 + i;
-      c.moveTo(target + Vector2((i - 2) * 3.0, 0), duration: 0.42, delay: i * 0.03);
-      c.resizeTo(Vector2(24, 34), duration: 0.42, delay: i * 0.03);
-      world.add(FadeOutAndRemove(c, delay: 0.34, duration: 0.2));
+      c.moveTo(at, duration: 0.3, delay: i * 0.03);
+      c.resizeTo(stageCard.clone(), duration: 0.3, delay: i * 0.03);
+      world.add(TimerComponent(
+          period: 0.95 + i * 0.03,
+          removeOnFinish: true,
+          onTick: () {
+            c.moveTo(target + Vector2((i - 2) * 3.0, 0), duration: 0.36);
+            c.resizeTo(Vector2(24, 34), duration: 0.36);
+            world.add(FadeOutAndRemove(c, delay: 0.26, duration: 0.18));
+          }));
     }
-    _sync();
     world.add(TimerComponent(
-      period: 0.6,
+        period: 0.32,
+        removeOnFinish: true,
+        onTick: () {
+          final color = _catColor(result.cat);
+          world.add(HandBanner(result.cat.label, result.base, Vector2(w / 2, stageY - 66),
+              tint: result.cat == HandCat.high ? Palette.inkDim : color, big: big));
+          if (result.base > 0) {
+            sparks.burst(Vector2(w / 2, stageY), count: big ? 70 : 26, speed: big ? 300 : 180, colors: [color, Palette.brass]);
+          }
+          if (big) _shake = 1;
+          big ? Haptics.heavy() : Haptics.medium();
+          for (var k = 0; k < result.hits.length; k++) {
+            final bi = result.hits[k];
+            final chip = _bountyChipCentre(bi);
+            world.add(TimerComponent(
+                period: 0.35 + k * 0.3,
+                removeOnFinish: true,
+                onTick: () {
+                  _bountyFlash[bi] = 1.2;
+                  sparks.burst(chip, count: 40, speed: 220, colors: const [Color(0xFFF0C24B), Color(0xFFFFF3C4), Color(0xFF6FD3A8)]);
+                  world.add(Ring(chip, maxR: 60, stroke: 4));
+                  world.add(FloatText('BOUNTY +${state.bounties[bi].reward}', chip + Vector2(0, -20),
+                      color: Palette.bounty, fontSize: 18));
+                  Haptics.heavy();
+                }));
+          }
+        }));
+    // The next cards come in once the stage is clear.
+    world.add(TimerComponent(
+        period: 0.9,
+        removeOnFinish: true,
+        onTick: () {
+          _sync(dealDelay: 0.05);
+        }));
+    world.add(TimerComponent(
+      period: state.isOver ? 1.6 : 1.3,
       removeOnFinish: true,
       onTick: () {
         _busy = false;
         _refreshButtons();
-        if (state.isOver) overlays.add('end');
+        if (state.isOver) {
+          if (state.total >= deal.par) sparks.confetti(w);
+          onFinished?.call(this);
+        }
       },
     ));
+    _refreshButtons();
+  }
+
+  void _tapBounties() {
+    if (state.bounties.isEmpty) return;
+    final b = state.bounties;
+    _say([for (var i = 0; i < b.length; i++) '${b[i].title} +${b[i].reward}'].join('  ·  '), seconds: 4);
+    Haptics.tap();
   }
 
   // ------------------------------------------------------------- painting
 
   static const _ts = TextStyle(color: Palette.ink, fontSize: 14);
 
-  void _paintTable(Canvas c, Vector2 s) {
-    final r = s.toRect();
-    c.drawRect(r, Paint()..shader = Gradient.linear(Offset.zero, Offset(0, s.y), [Palette.tableTop, Palette.tableBottom]));
-    // Felt rings behind the hand.
-    final ring = Paint()
-      ..color = Palette.tableLine
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (var k = 0; k < 3; k++) {
-      c.drawOval(Rect.fromCenter(center: const Offset(w / 2, handY + 6), width: 430.0 + k * 40, height: 190.0 + k * 30), ring);
+  void _paintTable(Canvas c, Vector2 s) => TableArt.drawCached(c, Size(s.x, s.y));
+
+  void _paintMenuIcon(Canvas c, Vector2 s) {
+    _roundIcon(c, s);
+    final p = Paint()
+      ..color = Palette.ink
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    for (var i = -1; i <= 1; i++) {
+      c.drawLine(Offset(13, 20 + i * 6.0), Offset(27, 20 + i * 6.0), p);
     }
   }
 
-  void _paintHeader(Canvas c, Vector2 s) {
-    final title = layoutText('FIFTY-TWO', const TextStyle(color: Palette.brass, fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 4));
-    title.paint(c, const Offset(16, 54));
-    final date = layoutText(deal.label.toUpperCase(), const TextStyle(color: Palette.inkDim, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.6));
-    date.paint(c, Offset(s.x - 16 - date.width, 57));
-
-    final score = layoutText('${state.total}', const TextStyle(color: Palette.ink, fontSize: 40, fontWeight: FontWeight.w900, height: 1));
-    score.paint(c, const Offset(16, 84));
-    final lab = layoutText('SCORE', const TextStyle(color: Palette.inkFaint, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 2));
-    lab.paint(c, Offset(20 + score.width, 112));
-
-    // Par, and the par pace: where the planner bot stood after as many hands.
-    final played = state.history.length;
-    final pace = deal.parHands.take(played).fold(0, (a, b) => a + b);
-    final diff = state.total - pace;
-    final parT = layoutText('PAR ${deal.par}', const TextStyle(color: Palette.brass, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1));
-    parT.paint(c, Offset(s.x - 16 - parT.width, 84));
-    final paceText = played == 0 ? 'par pace 0' : 'par pace $pace  ${diff >= 0 ? '+' : ''}$diff';
-    final paceT = layoutText(paceText,
-        TextStyle(color: played == 0 ? Palette.inkFaint : (diff >= 0 ? Palette.good : Palette.bad), fontSize: 12, fontWeight: FontWeight.w700));
-    paceT.paint(c, Offset(s.x - 16 - paceT.width, 108));
-
-    final handN = layoutText('HAND ${math.min(played + 1, handsPerDeck)} OF $handsPerDeck',
-        const TextStyle(color: Palette.inkDim, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.6));
-    handN.paint(c, Offset((s.x - handN.width) / 2, 112));
+  void _paintHelpIcon(Canvas c, Vector2 s) {
+    _roundIcon(c, s);
+    final t = layoutText('?', const TextStyle(color: Palette.ink, fontSize: 19, fontWeight: FontWeight.w900));
+    t.paint(c, Offset((s.x - t.width) / 2, (s.y - t.height) / 2));
   }
 
-  void _paintPeekFrame(Canvas c, Vector2 s) {
-    final rr = RRect.fromRectAndRadius(s.toRect(), const Radius.circular(10));
-    c.drawRRect(rr, Paint()..color = Palette.panel);
+  void _roundIcon(Canvas c, Vector2 s) {
+    final ctr = Offset(s.x / 2, s.y / 2);
+    c.drawCircle(ctr + const Offset(0, 2), 17, Paint()..color = const Color(0x55000000));
+    c.drawCircle(ctr, 17, Paint()..color = const Color(0xCC0D2328));
+    c.drawCircle(
+        ctr,
+        17,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = Palette.brass.withValues(alpha: 0.6));
+  }
+
+  void _plaque(Canvas c, Rect r) {
+    final rr = RRect.fromRectAndRadius(r, const Radius.circular(14));
+    c.drawRRect(rr.shift(const Offset(0, 3)), Paint()..color = const Color(0x66000000));
+    c.drawRRect(
+        rr, Paint()..shader = Gradient.linear(r.topCenter, r.bottomCenter, const [Color(0xF0142F35), Color(0xF00A1C21)]));
     c.drawRRect(
         rr,
         Paint()
-          ..color = Palette.panelLine
-          ..style = PaintingStyle.stroke);
-    final lab = layoutText('NEXT 3 CARDS', const TextStyle(color: Palette.inkDim, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 2));
-    lab.paint(c, const Offset(14, 12));
-    final deckLab = layoutText('DECK', const TextStyle(color: Palette.inkDim, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 2));
-    final dx = deckPos.x - 136;
-    deckLab.paint(c, Offset(dx - deckLab.width / 2, 12));
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = Palette.brass.withValues(alpha: 0.7));
+    c.drawRRect(
+        rr.deflate(3),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.6
+          ..color = Palette.brass.withValues(alpha: 0.25));
+  }
+
+  void _paintHud(Canvas c, Vector2 s) {
+    // Deal label and perks in the top bar.
+    final label = layoutText(deal.label.toUpperCase(),
+        const TextStyle(color: Palette.brass, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 2.2));
+    label.paint(c, Offset((s.x - label.width) / 2, 50));
+    final sub = deal.loadout.perks.isEmpty
+        ? deal.rule.title
+        : [for (final p in Perk.values) if (deal.loadout.has(p)) p.title].join(' · ');
+    final subT = layoutText(sub, const TextStyle(color: Palette.inkDim, fontSize: 10.5, fontWeight: FontWeight.w700),
+        maxWidth: s.x - 120, align: TextAlign.center);
+    subT.paint(c, Offset((s.x - subT.width) / 2, 68));
+
+    // Score plaque.
+    const sr = Rect.fromLTWH(16, 90, 124, 62);
+    _plaque(c, sr);
+    final lab = layoutText('SCORE', const TextStyle(color: Palette.inkFaint, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 2.4));
+    lab.paint(c, const Offset(30, 98));
+    final score = layoutText('${_shownScore.round()}',
+        const TextStyle(color: Palette.ink, fontSize: 32, fontWeight: FontWeight.w900, height: 1));
+    score.paint(c, const Offset(29, 112));
+
+    // Par plaque, with par pace: where par stood after as many hands.
+    const pr = Rect.fromLTWH(w - 140, 90, 124, 62);
+    _plaque(c, pr);
+    final played = state.history.length;
+    final pace = deal.pace(played);
+    final diff = state.total - pace;
+    final parLab = layoutText(mode == GameMode.tour ? 'TOUR PAR' : 'PAR',
+        const TextStyle(color: Palette.inkFaint, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 2.4));
+    parLab.paint(c, Offset(pr.right - 14 - parLab.width, 98));
+    final parT = layoutText('${deal.par}', const TextStyle(color: Palette.brass, fontSize: 32, fontWeight: FontWeight.w900, height: 1));
+    parT.paint(c, Offset(pr.right - 14 - parT.width, 112));
+
+    // Middle: hand counter, pips, and the pace call.
+    final mid = (sr.right + pr.left) / 2;
+    final handN = layoutText('HAND ${math.min(played + 1, handsPerDeck)}/$handsPerDeck',
+        const TextStyle(color: Palette.ink, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 1.6));
+    handN.paint(c, Offset(mid - handN.width / 2, 96));
+    for (var i = 0; i < handsPerDeck; i++) {
+      final x = mid - 45 + i * 10.0;
+      final done = i < played;
+      c.drawCircle(
+          Offset(x, 120),
+          done || i == played ? 3.2 : 2.6,
+          Paint()
+            ..color = done
+                ? (state.history[i].bonus > 0 ? Palette.bounty : Palette.brass)
+                : (i == played ? Palette.ink : Palette.inkFaint));
+    }
+    final paceText = played == 0 ? 'beat par' : '${diff >= 0 ? '+' : ''}$diff vs pace';
+    final paceT = layoutText(paceText,
+        TextStyle(color: played == 0 ? Palette.inkDim : (diff >= 0 ? Palette.good : Palette.bad), fontSize: 12, fontWeight: FontWeight.w800));
+    paceT.paint(c, Offset(mid - paceT.width / 2, 132));
+
+    // Progress rail toward par under the plaques.
+    const bar = Rect.fromLTWH(16, 158, w - 32, 4);
+    c.drawRRect(RRect.fromRectAndRadius(bar, const Radius.circular(2)), Paint()..color = const Color(0x55000000));
+    final par = math.max(1, deal.par);
+    final fill = (_shownScore / par).clamp(0.0, 1.0);
+    c.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(bar.left, bar.top, bar.width * fill, bar.height), const Radius.circular(2)),
+        Paint()..color = _shownScore >= par ? Palette.good : Palette.brass);
+    final paceX = bar.left + bar.width * (pace / par).clamp(0.0, 1.0);
+    c.drawCircle(Offset(paceX, bar.center.dy), 3.5, Paint()..color = Palette.ink);
+  }
+
+  void _paintTray(Canvas c, Vector2 s) {
+    final rr = RRect.fromRectAndRadius(s.toRect(), const Radius.circular(12));
+    c.drawRRect(rr, Paint()..color = const Color(0x40000000));
+    final glow = _dragOverTray ? 1.0 : 0.0;
+    c.drawRRect(
+        rr,
+        Paint()
+          ..color = (glow > 0 ? Palette.ember : Palette.brass).withValues(alpha: glow > 0 ? 0.9 : 0.35)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = glow > 0 ? 2 : 1);
+    final lab = layoutText('NEXT ${state.peekCount}',
+        const TextStyle(color: Palette.inkDim, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 2.2));
+    lab.paint(c, const Offset(12, 10));
+
+    final dx = deckPos.x - trayX;
+    final deckLab = layoutText('DECK', const TextStyle(color: Palette.inkDim, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 2.2));
+    deckLab.paint(c, Offset(dx - deckLab.width / 2, 10));
 
     // Deck pile: stacked backs, thinner as it empties.
     final left = state.deckLeft;
     final layers = (left / 8).ceil().clamp(0, 5);
+    final pc = Vector2(46, 46 * CardArt.aspect);
     for (var i = layers - 1; i >= 0; i--) {
-      final r = Rect.fromCenter(center: Offset(dx - i * 0.8, peekY - 150 - i * 1.6), width: peekCard.x, height: peekCard.y);
+      final r = Rect.fromCenter(center: Offset(dx - i * 0.8, 70 - i * 1.6), width: pc.x, height: pc.y);
       CardArtProxy.back(c, r);
     }
     if (left == 0) {
       c.drawRRect(
-          RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(dx, peekY - 150), width: peekCard.x, height: peekCard.y), const Radius.circular(5)),
+          RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(dx, 70), width: pc.x, height: pc.y), const Radius.circular(5)),
           Paint()
             ..color = Palette.panelLine
             ..style = PaintingStyle.stroke);
+    } else {
+      final badge = layoutText('$left', const TextStyle(color: Palette.ink, fontSize: 11, fontWeight: FontWeight.w900));
+      final br = Rect.fromCenter(center: Offset(dx + 16, 96), width: badge.width + 12, height: 17);
+      c.drawRRect(RRect.fromRectAndRadius(br, const Radius.circular(9)), Paint()..color = const Color(0xFF0A1C21));
+      c.drawRRect(
+          RRect.fromRectAndRadius(br, const Radius.circular(9)),
+          Paint()
+            ..color = Palette.brass.withValues(alpha: 0.6)
+            ..style = PaintingStyle.stroke);
+      badge.paint(c, Offset(br.center.dx - badge.width / 2, br.center.dy - badge.height / 2));
     }
-    final count = layoutText('$left left', const TextStyle(color: Palette.inkDim, fontSize: 11, fontWeight: FontWeight.w700));
-    count.paint(c, Offset(dx - count.width / 2, s.y - 22));
-    final hint = layoutText('drawn next, in order', const TextStyle(color: Palette.inkFaint, fontSize: 10.5));
-    hint.paint(c, Offset(14, s.y - 21));
+    // Burns left: three flames under the deck.
+    for (var i = 0; i < burnCap; i++) {
+      final lit = i < state.burnsLeft;
+      final costly = lit && i == state.burnsLeft - 1 && state.nextBurnCosts;
+      Icons52.flame(c, Offset(dx - 16 + i * 16.0, s.y - 16), costly ? 12 : 13, lit: lit, flicker: _clock + i);
+    }
+    if (_dragOverTray) {
+      final t = layoutText('DROP TO BURN', const TextStyle(color: Palette.emberHot, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.8));
+      t.paint(c, Offset(12, s.y - 20));
+    } else {
+      final hint = layoutText(state.canBurn ? 'drag a card here to burn' : 'drawn next, in order',
+          const TextStyle(color: Palette.inkFaint, fontSize: 10));
+      hint.paint(c, Offset(12, s.y - 20));
+    }
+    // Glow on the top peek card while a burn is possible and a card is dragged.
+    final top = state.peek.isEmpty ? null : _cards[state.peek.first];
+    if (top != null) top.glow = _dragOverTray ? 1 : 0;
+  }
+
+  Vector2 _bountyChipCentre(int i) {
+    final n = state.bounties.length;
+    final cw = (w - 32 - (n - 1) * 6) / n;
+    return Vector2(16 + i * (cw + 6) + cw / 2, bountyY + 25);
+  }
+
+  void _paintBounties(Canvas c, Vector2 s) {
+    final b = state.bounties;
+    final n = b.length;
+    final cw = (s.x - (n - 1) * 6) / n;
+    final preview = _fullPick ? state.preview(_selected) : null;
+    for (var i = 0; i < n; i++) {
+      final r = Rect.fromLTWH(i * (cw + 6), 0, cw, s.y);
+      final rr = RRect.fromRectAndRadius(r, const Radius.circular(10));
+      final open = state.bountyOpen(i);
+      final live = state.bountyLive(i);
+      final flash = _bountyFlash[i];
+      final aimed = preview != null && preview.hits.contains(i);
+      final color = !open ? Palette.good : (live ? Palette.bounty : Palette.bountyDead);
+      c.drawRRect(rr.shift(const Offset(0, 2)), Paint()..color = const Color(0x55000000));
+      c.drawRRect(
+          rr,
+          Paint()
+            ..color = !open
+                ? const Color(0xE6123A2E)
+                : (live ? const Color(0xE6182A22) : const Color(0xCC111A1C)));
+      if (flash > 0 || aimed) {
+        final a = aimed ? 0.5 + 0.3 * math.sin(_clock * 8) : flash.clamp(0.0, 1.0);
+        c.drawRRect(
+            rr.inflate(2),
+            Paint()
+              ..color = Palette.bounty.withValues(alpha: a)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+      }
+      c.drawRRect(
+          rr,
+          Paint()
+            ..color = color.withValues(alpha: live || !open ? 0.85 : 0.4)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2);
+      Icons52.target(c, Offset(r.left + 15, r.top + 17), 7, color);
+      if (b[i].kind == BountyKind.suitFlush) {
+        SuitGlyphs.draw(c, b[i].param, Offset(r.left + 34, r.top + 17), 6.5,
+            live || !open ? Palette.suitsOnDark[b[i].param] : Palette.inkFaint,
+            facet: false);
+      }
+      final reward = layoutText(open ? '+${b[i].reward}' : 'PAID',
+          TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: open ? 0 : 1.2));
+      reward.paint(c, Offset(r.right - 8 - reward.width, r.top + 10));
+      // One line: shrink the label until it fits the chip.
+      var fs = 10.0;
+      late TextPainter t;
+      while (true) {
+        t = layoutText(b[i].short,
+            TextStyle(
+                color: !open ? Palette.good : (live ? Palette.ink : Palette.inkFaint),
+                fontSize: fs,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.4));
+        if (t.width <= cw - 14 || fs <= 7) break;
+        fs -= 0.5;
+      }
+      t.paint(c, Offset(r.left + 8, r.top + 30));
+      if (open && !live) {
+        final y = r.top + 30 + t.height / 2;
+        c.drawLine(Offset(r.left + 8, y), Offset(r.left + 8 + t.width, y), Paint()..color = Palette.inkFaint);
+        final out = layoutText(state.isOver ? 'MISSED' : 'OUT OF REACH',
+            const TextStyle(color: Palette.inkFaint, fontSize: 8.5, fontWeight: FontWeight.w900, letterSpacing: 1));
+        out.paint(c, Offset(r.left + 28, r.top + 12));
+      }
+    }
   }
 
   Vector2 _historySlotCentre(int i) {
     final slotW = (w - 32 - 9 * 4) / 10;
-    return Vector2(16 + i * (slotW + 4) + slotW / 2, 312 + 22);
+    return Vector2(16 + i * (slotW + 4) + slotW / 2, historyY + 20);
   }
 
   static const _abbr = {
@@ -338,24 +791,27 @@ class FiftyTwoGame extends FlameGame {
   void _paintHistory(Canvas c, Vector2 s) {
     final slotW = (s.x - 9 * 4) / 10;
     for (var i = 0; i < 10; i++) {
-      final r = RRect.fromRectAndRadius(Rect.fromLTWH(i * (slotW + 4), 0, slotW, s.y), const Radius.circular(6));
+      final r = RRect.fromRectAndRadius(Rect.fromLTWH(i * (slotW + 4), 0, slotW, s.y), const Radius.circular(7));
       final done = i < state.history.length;
       final current = i == state.history.length;
-      c.drawRRect(r, Paint()..color = done ? const Color(0x40000000) : Palette.panel);
+      c.drawRRect(r, Paint()..color = done ? const Color(0x66000000) : const Color(0x33000000));
       c.drawRRect(
           r,
           Paint()
             ..color = current ? Palette.brass : Palette.panelLine
             ..style = PaintingStyle.stroke
-            ..strokeWidth = current ? 1.4 : 1);
+            ..strokeWidth = current ? 1.6 : 1);
       if (done) {
-        final h = state.history[i];
-        final a = layoutText(_abbr[h.cat]!, TextStyle(color: _catColor(h.cat), fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.5));
-        a.paint(c, Offset(r.left + (slotW - a.width) / 2, 6));
-        final p = layoutText('${h.points}', const TextStyle(color: Palette.ink, fontSize: 14, fontWeight: FontWeight.w800));
-        p.paint(c, Offset(r.left + (slotW - p.width) / 2, 20));
+        final hd = state.history[i];
+        final a = layoutText(_abbr[hd.cat]!, TextStyle(color: _catColor(hd.cat), fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 0.5));
+        a.paint(c, Offset(r.left + (slotW - a.width) / 2, 5));
+        final p = layoutText('${hd.points}',
+            TextStyle(color: hd.bonus > 0 ? Palette.bounty : Palette.ink, fontSize: 13, fontWeight: FontWeight.w900));
+        p.paint(c, Offset(r.left + (slotW - p.width) / 2, 18));
       } else {
-        final n = layoutText('${i + 1}', const TextStyle(color: Palette.inkFaint, fontSize: 11, fontWeight: FontWeight.w700));
+        final last = i == handsPerDeck - 1 && state.burnsUsed >= burnCap && !state.loadout.freeBurn;
+        final n = layoutText(last ? '${i + 1}·4' : '${i + 1}',
+            TextStyle(color: last ? Palette.ember : Palette.inkFaint, fontSize: 11, fontWeight: FontWeight.w800));
         n.paint(c, Offset(r.left + (slotW - n.width) / 2, (s.y - n.height) / 2));
       }
     }
@@ -370,7 +826,7 @@ class FiftyTwoGame extends FlameGame {
       };
 
   OptionOdds? get _selectedOdds {
-    if (_selected.length != playSize) return null;
+    if (!_fullPick) return null;
     final key = _selected.toSet();
     for (final o in _odds) {
       if (o.option.play.every(key.contains)) return o;
@@ -378,61 +834,128 @@ class FiftyTwoGame extends FlameGame {
     return null;
   }
 
-  void _paintOdds(Canvas c, Vector2 s) {
-    final rr = RRect.fromRectAndRadius(s.toRect(), const Radius.circular(12));
-    c.drawRRect(rr, Paint()..color = Palette.panel);
+  void _panel(Canvas c, Vector2 s) {
+    final rr = RRect.fromRectAndRadius(s.toRect(), const Radius.circular(14));
+    c.drawRRect(rr, Paint()..color = const Color(0xB30A1C21));
     c.drawRRect(
         rr,
         Paint()
           ..color = Palette.panelLine
           ..style = PaintingStyle.stroke);
-    final head = layoutText('ODDS', const TextStyle(color: Palette.inkDim, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 2));
-    head.paint(c, const Offset(14, 12));
+  }
 
+  void _tabs(Canvas c, Vector2 s) {
+    final odds = layoutText('ODDS',
+        TextStyle(color: _showTracker ? Palette.inkFaint : Palette.brass, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 2.2));
+    odds.paint(c, const Offset(14, 10));
+    final trk = layoutText('DECK TRACKER',
+        TextStyle(color: _showTracker ? Palette.brass : Palette.inkFaint, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 2.2));
+    trk.paint(c, Offset(24 + odds.width, 10));
+    final hint = layoutText('tap to switch', const TextStyle(color: Palette.inkFaint, fontSize: 9.5));
+    hint.paint(c, Offset(s.x - 14 - hint.width, 10));
+  }
+
+  void _paintOdds(Canvas c, Vector2 s) {
+    _panel(c, s);
+    _tabs(c, s);
+    if (_showTracker) {
+      _paintTracker(c, s);
+      return;
+    }
     if (state.isOver) {
-      _line(c, 'Deck finished. The last 2 cards are leftovers.', 36, Palette.inkDim);
+      _line(c, 'Deck finished.', 36, Palette.inkDim);
       return;
     }
     final o = _selectedOdds;
+    final n = state.playCount;
     if (o == null) {
-      _line(c, 'Pick the 5 cards to play.', 34, Palette.ink, size: 16, bold: true);
-      _line(c, 'The 2 you keep join the next 3 shown above,', 62, Palette.inkDim);
-      _line(c, 'plus ${math.max(0, math.min(5, state.deckLeft) - peekSize)} unseen. This panel shows what that keep is worth.', 80, Palette.inkDim);
-      _line(c, state.deckLeft == 0 ? 'Last hand: nothing more to draw.' : '${state.remaining.length - peekSize} unseen cards left in the deck.', 108, Palette.inkFaint);
+      if (_selected.length == 1 && state.canBurn && state.peek.isNotEmpty) {
+        final costs = state.nextBurnCosts;
+        _line(c, 'Burn ${cardLabel(_selected.first)}, take ${cardLabel(state.peek.first)}?', 30, Palette.emberHot, size: 15, bold: true);
+        _line(c, costs ? 'This is your third burn: the last hand drops to 4 cards (no straights or flushes).' : 'Free burn: it only eats a leftover card at the end of the deck.',
+            54, Palette.inkDim, size: 12);
+        _line(c, 'Or drag a card onto the peek. One burn per hand, ${state.burnsLeft} left.', 88, Palette.inkFaint, size: 11.5);
+        return;
+      }
+      _line(c, n == 5 ? 'Pick 5 cards to play.' : 'Last hand: play all $n.', 30, Palette.ink, size: 16, bold: true);
+      _line(c, 'The 2 you keep join the next cards shown above. Pick 1 to burn it instead.', 54, Palette.inkDim, size: 12);
+      _line(
+          c,
+          state.deckLeft == 0
+              ? 'Last hand: nothing more to draw.'
+              : '${state.unseen.length} unseen cards left · tap for the deck tracker',
+          88,
+          Palette.inkFaint,
+          size: 11.5);
       return;
     }
 
     final keep = o.option.keep.map(cardLabel).join(' ');
-    // Line 1: what the play scores.
-    final nowT = layoutText('${o.option.cat.label}  ·  ${o.option.now} pts',
-        const TextStyle(color: Palette.ink, fontSize: 17, fontWeight: FontWeight.w900));
-    nowT.paint(c, const Offset(14, 30));
+    final bonus = o.option.now - state.scorer.pointsOf(o.option.cat);
+    final nowT = layoutText(
+        '${o.option.cat.label}  ·  ${o.option.now} pts${bonus > 0 ? '  (bounty +$bonus)' : ''}',
+        TextStyle(color: bonus > 0 ? Palette.bounty : Palette.ink, fontSize: 16, fontWeight: FontWeight.w900));
+    nowT.paint(c, const Offset(14, 28));
 
-    if (state.deckLeft == 0) {
-      _line(c, 'Last hand: kept cards are leftovers and score nothing.', 62, Palette.inkDim);
-      _meter(c, s, o.total / _bestTotal, 100);
+    if (state.deckLeft == 0 || o.option.keep.isEmpty) {
+      _line(c, 'Last hand: the cards you keep are leftovers.', 54, Palette.inkDim, size: 12);
+      _meter(c, s, o.total / _bestTotal, 80);
       return;
     }
-    _line(c, 'Keep $keep  →  next hand ≈ ${o.nextEv.toStringAsFixed(1)} pts', 58, Palette.inkDim);
+    _line(c, 'Keep $keep  →  next hand ≈ ${o.nextEv.toStringAsFixed(1)} pts', 52, Palette.inkDim, size: 12);
     final tp = o.chanceAtLeast(HandCat.twoPair), st = o.chanceAtLeast(HandCat.straight);
-    _line(c, 'Next hand: ${_pct(tp)} two pair or better  ·  ${_pct(st)} straight or better', 78, Palette.inkDim, size: 12);
-    _meter(c, s, o.total / _bestTotal, 104);
+    _line(c, 'Next hand: ${_pct(tp)} two pair+  ·  ${_pct(st)} straight+', 68, Palette.inkDim, size: 11.5);
+    _meter(c, s, o.total / _bestTotal, 84);
+  }
+
+  void _paintTracker(Canvas c, Vector2 s) {
+    // 4 suits x 13 ranks. Bright: still to come. Ringed: in your hand. Dim: gone.
+    final inDeck = state.remaining.toSet();
+    final inHand = state.hand.toSet();
+    const x0 = 34.0, y0 = 28.0;
+    final cw = (s.x - x0 - 12) / 13;
+    const ch = 18.0;
+    for (var r = 2; r <= 14; r++) {
+      final t = layoutText(rankLabel(r), const TextStyle(color: Palette.inkFaint, fontSize: 9, fontWeight: FontWeight.w800));
+      t.paint(c, Offset(x0 + (r - 2) * cw + (cw - t.width) / 2, y0 - 2));
+    }
+    for (var su = 0; su < 4; su++) {
+      final y = y0 + 12 + su * (ch + 2);
+      SuitGlyphs.draw(c, su, Offset(22, y + ch / 2), 6.5, Palette.suitsOnDark[su], facet: false);
+      for (var r = 2; r <= 14; r++) {
+        final id = cardOf(r, su);
+        final cell = Rect.fromLTWH(x0 + (r - 2) * cw + 1.5, y + 1, cw - 3, ch - 2);
+        final rr = RRect.fromRectAndRadius(cell, const Radius.circular(3));
+        if (inDeck.contains(id)) {
+          c.drawRRect(rr, Paint()..color = Palette.suitsOnDark[su].withValues(alpha: 0.9));
+        } else if (inHand.contains(id)) {
+          c.drawRRect(
+              rr,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.4
+                ..color = Palette.ink);
+        } else {
+          c.drawRRect(rr, Paint()..color = const Color(0x14FFFFFF));
+        }
+      }
+    }
   }
 
   /// The plan meter compares this play (points now + expected next hand)
   /// with the best play the planner can find this turn.
   void _meter(Canvas c, Vector2 s, double ratio, double y) {
     ratio = ratio.isFinite ? ratio.clamp(0, 1) : 0;
-    final lab = layoutText('PLAN', const TextStyle(color: Palette.inkFaint, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 2));
-    lab.paint(c, Offset(14, y + 8));
-    final bar = Rect.fromLTWH(56, y + 9, s.x - 56 - 64, 10);
-    c.drawRRect(RRect.fromRectAndRadius(bar, const Radius.circular(5)), Paint()..color = const Color(0x33000000));
+    final lab = layoutText('PLAN', const TextStyle(color: Palette.inkFaint, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 2));
+    lab.paint(c, Offset(14, y + 4));
+    final bar = Rect.fromLTWH(56, y + 6, s.x - 56 - 64, 9);
+    c.drawRRect(RRect.fromRectAndRadius(bar, const Radius.circular(5)), Paint()..color = const Color(0x55000000));
     final col = ratio >= 0.97 ? Palette.good : (ratio >= 0.85 ? Palette.brass : Palette.bad);
     c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(bar.left, bar.top, bar.width * ratio, bar.height), const Radius.circular(5)),
         Paint()..color = col);
     final word = ratio >= 0.97 ? 'strong' : (ratio >= 0.85 ? 'fair' : 'weak');
     final t = layoutText(word, TextStyle(color: col, fontSize: 12, fontWeight: FontWeight.w800));
-    t.paint(c, Offset(s.x - 14 - t.width, y + 6));
+    t.paint(c, Offset(s.x - 14 - t.width, y + 2));
   }
 
   void _line(Canvas c, String text, double y, Color color, {double size = 13, bool bold = false}) {
@@ -444,20 +967,26 @@ class FiftyTwoGame extends FlameGame {
   static String _pct(double p) => '${(p * 100).round()}%';
 
   void _paintSelection(Canvas c, Vector2 s) {
-    if (state.isOver) return;
     String text;
     Color col = Palette.inkDim;
-    if (_selected.isEmpty) {
-      text = 'Tap 5 cards to play them as a poker hand';
-    } else if (_selected.length < playSize) {
-      text = '${_selected.length} of 5 picked';
+    if (_tip != null) {
+      text = _tip!;
+      col = Palette.ink;
+    } else if (state.isOver) {
+      return;
+    } else if (_selected.isEmpty) {
+      text = 'Tap ${state.playCount} cards to play them as a poker hand';
+    } else if (_selected.length < state.playCount) {
+      text = _selected.length == 1 && state.canBurn
+          ? '1 picked · or BURN it for the top card'
+          : '${_selected.length} of ${state.playCount} picked';
     } else {
       final p = state.preview(_selected);
-      text = '${p.cat.label} for ${p.points}';
-      col = Palette.ink;
+      text = p.bonus > 0 ? '${p.cat.label} for ${p.base} + bounty ${p.bonus}' : '${p.cat.label} for ${p.points}';
+      col = p.bonus > 0 ? Palette.bounty : Palette.ink;
     }
-    final t = layoutText(text, TextStyle(color: col, fontSize: 13, fontWeight: FontWeight.w700), maxWidth: s.x, align: TextAlign.center);
-    t.paint(c, Offset((s.x - t.width) / 2, 4));
+    final t = layoutText(text, TextStyle(color: col, fontSize: 13, fontWeight: FontWeight.w800), maxWidth: s.x, align: TextAlign.center);
+    t.paint(c, Offset((s.x - t.width) / 2, (s.y - t.height) / 2));
   }
 
   // ------------------------------------------------------------- results
@@ -477,9 +1006,11 @@ class FiftyTwoGame extends FlameGame {
 
   String shareText() {
     final diff = state.total - deal.par;
-    final grid = state.history.map((h) => _emoji[h.cat]).join();
+    final grid = state.history.map((hd) => _emoji[hd.cat]).join();
     return 'Fifty-Two · ${deal.label} · ${deal.rule.title}\n'
-        '${state.total} (par ${deal.par}, ${diff >= 0 ? '+' : ''}$diff)\n$grid';
+        '${state.total} (par ${deal.par}, ${diff >= 0 ? '+' : ''}$diff)\n'
+        '$grid\n'
+        '🎯 ${state.bountiesHit}/${state.bounties.length}  🔥 ${state.burnsUsed}/$burnCap';
   }
 }
 
@@ -491,3 +1022,15 @@ abstract final class CardArtProxy {
   }
 }
 
+/// A painted, tappable HUD piece.
+class _Tap extends PositionComponent with TapCallbacks {
+  _Tap(Vector2 position, Vector2 size, this.onTap, this.painter) : super(position: position, size: size);
+  final void Function() onTap;
+  final void Function(Canvas canvas, Vector2 size) painter;
+
+  @override
+  void render(Canvas canvas) => painter(canvas, size);
+
+  @override
+  void onTapUp(TapUpEvent event) => onTap();
+}
