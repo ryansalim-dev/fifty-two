@@ -2,25 +2,59 @@
 
 One deck, no reshuffle. A single-player poker card game prototype in Flutter + Flame.
 
-You hold 7 cards and can see the next 3 in the deck. Each turn you play 5 of your 7 as a poker hand, keep 2 and draw back to 7. Ten hands use the whole 52-card deck, and the last 2 cards are leftovers. Beat the deal's **par**.
+You hold 7 cards and can see the next 3 in the deck. Each turn you play 5 of your 7 as a poker hand, keep 2 and draw back to 7. Ten hands use the whole 52-card deck. Burn cards to bend the deck, chase three bounties, and beat the deal's **par**. Or go on a **tour**: 8 deals in a row with rising par and perks.
 
-| Start | Picking a hand | Mid-deck | Deck done |
-|---|---|---|---|
-| ![](docs/screenshots/a_start.png) | ![](docs/screenshots/b_selected.png) | ![](docs/screenshots/c_mid.png) | ![](docs/screenshots/d_end.png) |
+| Title | How to play | Picking a hand |
+|---|---|---|
+| ![](docs/screenshots/01_title.jpg) | ![](docs/screenshots/02_howto.jpg) | ![](docs/screenshots/03_select.jpg) |
+
+| Burn flare | Bounty payout | Deck tracker |
+|---|---|---|
+| ![](docs/screenshots/04_burnfx.jpg) | ![](docs/screenshots/05_bounty.jpg) | ![](docs/screenshots/06_tracker.jpg) |
+
+| Deal done | Tour: pick a perk | Tour deal with perks |
+|---|---|---|
+| ![](docs/screenshots/07_end.jpg) | ![](docs/screenshots/08_tour_perk.jpg) | ![](docs/screenshots/09_tour.jpg) |
 
 ![All 52 faces and the back](docs/screenshots/sheet.png)
 
-## What's in this prototype
+Screenshots come from a throwaway, headless iPhone 17 Pro simulator (created, booted, shot with `xcrun simctl io`, then deleted).
 
-- **Core loop**: hold 7, play 5, keep 2, refill, 10 hands per deck. Tap to select, Sort cycles dealt/rank/suit.
-- **Peek**: the next 3 cards are face up, and they are exactly the next ones drawn.
-- **Odds hint**: once 5 cards are picked, the panel shows the hand's points, what the 2 kept cards are expected to make next hand (the 3 peek cards are known, the rest are sampled from unseen cards), the chance of two pair+ and straight+, and a **Plan** meter comparing this play with the best play the planner finds.
-- **Par**: the score the playtest's planner bot gets on this exact deal, plus a running "par pace" so you can see how you're tracking hand by hand.
-- **Rule card**: one per deal, either *Flush Fever* (flushes score double) or *Pairs Are Cheap* (pairs score zero), the two that tested best. The daily deal alternates them by date.
-- **Seeded daily deal**: everyone on the same local date gets the same deal. Deals are curated: the first seed for the date whose par falls in a mid band is used, because deal difficulty varies about 7x.
-- **Share grid**: the end screen has a copyable result with one coloured square per hand.
+## Rules
 
-No menus, saves or monetization yet.
+- **Core loop**: hold 7, play 5, keep 2, refill, 10 hands per deck. The next 3 cards are face up (the peek) and are exactly the next ones drawn.
+- **Burn**: once per hand, burn one held card and the top peek card takes its place. Drag a card onto the peek, or pick 1 card and tap BURN. 3 burns per deck. The first two only eat the 2 leftover cards at the end of the deck, so they are free. A third burn makes your last hand 4 cards, and 4 cards score rank hands only (pair, two pair, trips, quads: no straight or flush).
+- **Bounties**: every deal shows 3 bounties picked by the seed, each of a different kind, each paying once on top of the hand:
+
+  | Bounty | Pays |
+  |---|---|
+  | Flush in a suit | +25 |
+  | Straight through a rank (5 to 10) | +20 |
+  | Three of a rank or better (trips, full house, quads) | +30 |
+  | Straight or better with no J/Q/K | +25 |
+  | Any full house | +30 |
+
+  A bounty greys out ("out of reach") as soon as the hand plus the deck can no longer make it. The deck tracker (tap the odds panel) shows every card still to come.
+- **Rule card**: one per deal, *Flush Fever* (flushes x2) or *Pairs Are Cheap* (pairs score zero). The daily deal alternates them by date.
+- **Par**: the par bot's score on this exact deal (see below). The HUD shows par pace hand by hand.
+- **Daily deal**: one shared deal per local date, no perks. Deals are curated: the first seed for the date whose par falls in a mid band is used.
+- **Tour**: 8 deals in a row. Tour par is the bot's score times 0.70 on deal 1, rising by 0.065 each deal (1.155 on deal 8). Beat it to go on and pick 1 of 2 perks for the rest of the tour; miss it and the tour ends. Perks:
+
+  | Perk | Effect |
+  |---|---|
+  | Sharp Eye | +1 peek card (see the next 4) |
+  | Flush Fever | flushes x2 (x3 on a Flush Fever deal) |
+  | Big Game | bounties pay x1.5 |
+  | Long List | a 4th bounty every deal |
+  | Clean Burn | your 3rd burn goes under the deck instead of out of the game, so the last hand stays full |
+
+  +2 peek was cut as too strong, and a plain +1 burn as too weak.
+- **Share grid**: one coloured square per hand, plus bounties hit and burns used (`🎯 2/3  🔥 2/3`).
+- **Saves**: tour progress, daily bests and streak, and settings are kept locally (shared_preferences).
+
+## The look
+
+The table is a teal felt card room under a hanging lantern, framed by a walnut rail with a brass inlay. Cards deal from the deck with a flip, played hands fly to the middle of the table with a call-out and sparks before tucking into the history row, burns scorch the card with an ember flare, bounties pay out with a ring burst and a floating reward, big hands shake the table, and a deal beaten rains confetti. The score counts up. Taps, plays, burns and payouts have haptics on iOS (toggle in the pause menu).
 
 ## Art
 
@@ -28,6 +62,7 @@ Every asset is drawn in code; there are no image files. See `lib/art/`.
 
 - `suits.dart`: original suit glyphs built from simple geometry, each with a thin "facet" cut line.
 - `card_art.dart`: card faces (paper stock, clipped inner frame, pip layouts) and court emblems instead of portraits: **J** a lantern, **Q** a crescent, **K** a sun. Aces sit in an orbit ring. The back is a woven brass lattice around a "52" medallion. Pictures are cached per card, so drawing is cheap at any size.
+- `table.dart`: the felt, lantern glow and rail (rasterised once), the "52" sun-and-crescent emblem on the title screen, and HUD icons (flame for burns, target for bounties).
 - `palette.dart`: a four-colour deck (spades ink, hearts vermilion, diamonds saffron, clubs jade) so flush draws read at a glance on a phone.
 
 Open the web build with `?sheet=1` to see every card on one page.
@@ -40,14 +75,22 @@ lib/
     rng.dart       32-bit xorshift + murmur mix; same output on iOS, Android and web
     cards.dart     card ids 0..51 (suit * 13 + rank - 2), same suit order as sim.py
     scoring.dart   hand categories, points table and rule cards (ported from sim.py)
-    planner.dart   option ranking: points now + expected best next hand
-    game_state.dart  one run through a deck; parRun/parFor (planner bot), greedyFor
+    bounties.dart  bounty kinds, seeded generation, hit and "still possible" checks
+    perks.dart     tour perks and the loadout a deal is played with
+    planner.dart   option ranking and the par bot's move (burn or not, then play)
+    game_state.dart  one run through a deck: burn, play, bounties; parGame/parRun, greedyFor
     daily.dart     date -> curated seed, rule card and par
+    tour.dart      8-deal tour: deal seeds, rising par, perk offers, JSON save
   art/             procedural assets
-  game/            Flame components: cards, HUD, buttons, the game screen
-  main.dart        GameWidget + end-of-deck overlay
-test/engine_test.dart        scoring parity with sim.py (fixture of 4,020 hands), RNG, loop, par
-tool/parity.dart             VM vs JS digest of deals and pars
+  game/            Flame: the table, cards (tap and drag), HUD, effects, haptics
+  app/             Flutter: title screen, how to play, game screen overlays, local save
+  main.dart        launch options and scripted screenshot scenes
+test/engine_test.dart        scoring parity with sim.py (4,020 hands), RNG, loop, burn, short hand,
+                             bounties, par bot, tour
+test/app_smoke_test.dart     every screenshot scene builds and animates without errors
+tool/parity.dart             VM vs JS digest of deals, bounties, tours and pars
+tool/bands.dart              par distribution per rule card (daily par bands)
+tool/tour_sim.dart           how far the bot gets through tours (tour par tuning)
 ```
 
 ## Running
@@ -59,13 +102,16 @@ flutter run                        # pick a device
 flutter build web --no-web-resources-cdn
 ```
 
-Web builds take query parameters for testing: `?date=2026-11-29` for that day's daily, `?seed=123&rule=pairs` for a practice deal, `?sheet=1` for the art sheet.
+Web builds take query parameters for testing: `?date=2026-11-29` for that day's daily, `?seed=123&rule=pairs` for a practice deal, `?sheet=1` for the art sheet, and `?scene=title|howto|select|burn|burnfx|mid|tracker|bounty|end|tour|tour_perk` for the scripted screenshot scenes. On iOS the same scenes are baked in with `--dart-define=SCENE=bounty --dart-define=DATE=2026-11-30`.
 
 Web and native must agree on deals. After touching `engine/`, check:
 
 ```sh
 dart run tool/parity.dart > /tmp/vm.txt
 dart compile js -o /tmp/parity.js tool/parity.dart && node /tmp/parity.js > /tmp/js.txt
+# no node? macOS ships JavaScriptCore's jsc:
+#   echo 'var self=this;var console={log:print,error:print,warn:print};' > /tmp/pre.js
+#   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc /tmp/pre.js /tmp/parity.js > /tmp/js.txt
 diff /tmp/vm.txt /tmp/js.txt
 ```
 
@@ -73,4 +119,6 @@ diff /tmp/vm.txt /tmp/js.txt
 
 ## Numbers
 
-Par is the playtest's planner bot (16 samples per option). On 60 deals with no rule card the Dart port averages 91 for the planner and 52 for greedy, against 86 and 47 in the Python playtest. The daily par bands are 82 to 150 for Flush Fever and 65 to 115 for Pairs Are Cheap.
+Par is sim2.py's "expert" bot ported to Dart: each turn it weighs no burn against burning each held card (a burn costs it 2 points when free, 14 when it would shorten the last hand), with one hand of lookahead (10 sampled futures) and bounties counted in. Unlike sim2.py it never peeks at the card a burn would reveal. On 400 deals it averages 135 with no rule card (sim2.py's expert: 129 on burn + bounties), burns 2.4 times and hits 1.8 bounties per deal; greedy play averages 60. It takes about 19 ms per deal on the Dart VM. The daily par bands are 132 to 220 for Flush Fever and 115 to 180 for Pairs Are Cheap (30th to 90th percentile).
+
+Tour tuning (`tool/tour_sim.dart`, 100 tours, bot taking the first perk offered): the bot clears all 8 deals 39% of the time, never misses deal 1, and is out by deal 3 about 17% of the time; a human below the bot will usually end a tour somewhere in the middle.
