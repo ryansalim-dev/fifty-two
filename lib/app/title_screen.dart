@@ -6,13 +6,17 @@ import 'package:material_ui/material_ui.dart';
 import '../art/card_art.dart';
 import '../art/palette.dart';
 import '../art/table.dart';
+import '../art/themes.dart';
 import '../engine/cards.dart';
 import '../engine/daily.dart';
 import '../engine/tour.dart';
 import '../engine/tutorial.dart';
 import '../game/fifty_two_game.dart' show GameMode;
 import 'game_screen.dart';
+import 'collection_screen.dart';
 import 'how_to.dart';
+import 'progress_widgets.dart';
+import 'stats_screen.dart';
 import 'save.dart';
 import 'widgets.dart';
 
@@ -67,7 +71,7 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
   Future<void> _playTour() async {
     var tour = Save.instance.tour;
     if (tour == null || tour.isOver) {
-      tour = Tour(seed: math.Random().nextInt(1 << 30));
+      tour = Save.instance.newTour(math.Random().nextInt(1 << 30));
       await Save.instance.saveTour(tour);
     }
     if (!mounted) return;
@@ -93,7 +97,7 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
         ? 'Continue · deal ${tour.dealIndex + 1} of $tourLength · ${tour.perks.length} perk${tour.perks.length == 1 ? '' : 's'}'
         : (save.bestTourCleared > 0 ? 'Best: $tourLength deals, you cleared ${save.bestTourCleared}' : '8 deals · rising par · perks');
     return Scaffold(
-      backgroundColor: Palette.feltDeep,
+      backgroundColor: Looks.tableLook.deep,
       body: TableBackdrop(
         child: Stack(fit: StackFit.expand, children: [
           AnimatedBuilder(animation: _clock, builder: (_, _) => CustomPaint(painter: _MotesPainter(_clock.value))),
@@ -105,7 +109,7 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
                 child: Column(children: [
                   SizedBox(height: tight ? 4 : 18),
                   SizedBox(
-                    height: tight ? 110 : 140,
+                    height: tight ? 84 : 132,
                     child: AnimatedBuilder(
                       animation: _clock,
                       builder: (_, _) => CustomPaint(
@@ -159,32 +163,21 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
                   ),
                   const SizedBox(height: 12),
                   Row(children: [
-                    Expanded(
-                      child: PlaqueButton(
-                        label: 'PRACTICE',
-                        height: 52,
-                        style: PlaqueStyle.glass,
-                        onTap: _playPractice,
-                      ),
-                    ),
+                    Expanded(child: _SmallButton('PRACTICE', _playPractice)),
                     const SizedBox(width: 12),
-                    Expanded(
-                      child: PlaqueButton(
-                        label: 'HOW TO PLAY',
-                        height: 52,
-                        style: PlaqueStyle.glass,
-                        onTap: () => setState(() => _howTo = true),
-                      ),
-                    ),
+                    Expanded(child: _SmallButton('HOW TO PLAY', () => setState(() => _howTo = true))),
                   ]),
-                  SizedBox(height: tight ? 10 : 18),
-                  Text(
-                    save.dailyStreak > 1 ? 'Daily streak: ${save.dailyStreak} days' : 'A new deal every day',
-                    style: const TextStyle(color: Palette.inkFaint, fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Expanded(child: _SmallButton('STATS', () => _open(StatsScreen(today: _today)))),
+                    const SizedBox(width: 12),
+                    Expanded(child: _SmallButton('UNLOCKS', () => _open(const CollectionScreen()))),
+                  ]),
+                  SizedBox(height: tight ? 12 : 20),
+                  RankBar(progress: save.progress, compact: true, onTap: () => _open(const CollectionScreen())),
                   // Phones without a home indicator have no bottom inset:
                   // keep the footer clear of the rail.
-                  SizedBox(height: MediaQuery.paddingOf(context).bottom > 0 ? 10 : 26),
+                  SizedBox(height: MediaQuery.paddingOf(context).bottom > 0 ? 8 : 22),
                 ]),
               );
             }),
@@ -213,6 +206,15 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
       ),
     );
   }
+}
+
+class _SmallButton extends StatelessWidget {
+  const _SmallButton(this.label, this.onTap);
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => PlaqueButton(label: label, height: 48, style: PlaqueStyle.glass, onTap: onTap);
 }
 
 class _EmblemPainter extends CustomPainter {

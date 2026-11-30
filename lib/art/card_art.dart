@@ -4,8 +4,10 @@ import 'dart:ui';
 import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle, TextDirection, FontWeight;
 
 import '../engine/cards.dart';
+import '../engine/progress.dart';
 import 'palette.dart';
 import 'suits.dart';
+import 'themes.dart';
 
 /// Procedural card art. Everything is drawn in a 100 x 140 design box and
 /// scaled, then cached as a Picture per card and size, so there are no image
@@ -16,17 +18,23 @@ abstract final class CardArt {
   static const double aspect = designH / designW;
 
   static final Map<int, Picture> _faces = {};
-  static Picture? _back;
+  static final Map<CardBack, Picture> _backs = {};
 
   static Picture face(CardId c) => _faces.putIfAbsent(c, () => _record((cv) => _paintFace(cv, c)));
-  static Picture back() => _back ??= _record(_paintBack);
 
-  /// Draws a card (face or back) into [dst].
-  static void draw(Canvas canvas, Rect dst, {CardId? card, bool faceUp = true}) {
+  /// A card back: [style], or the one in use.
+  static Picture back([CardBack? style]) {
+    final b = style ?? Looks.back;
+    return _backs.putIfAbsent(b, () => _record((cv) => _paintBack(cv, Looks.backLookOf(b))));
+  }
+
+  /// Draws a card (face or back) into [dst]. [backStyle] picks a back other
+  /// than the one in use (the collection's previews).
+  static void draw(Canvas canvas, Rect dst, {CardId? card, bool faceUp = true, CardBack? backStyle}) {
     canvas.save();
     canvas.translate(dst.left, dst.top);
     canvas.scale(dst.width / designW, dst.height / designH);
-    canvas.drawPicture(faceUp && card != null ? face(card) : back());
+    canvas.drawPicture(faceUp && card != null ? face(card) : back(backStyle));
     canvas.restore();
   }
 
@@ -241,31 +249,70 @@ abstract final class CardArt {
 
   // ---------------------------------------------------------------- back
 
-  static void _paintBack(Canvas c) {
+  static void _paintBack(Canvas c, BackLook look) {
+    final trim = look.trim;
     c.drawRRect(
       _outline,
-      Paint()
-        ..shader = Gradient.radial(const Offset(50, 60), 90, [Palette.backMid, Palette.backDeep]),
+      Paint()..shader = Gradient.radial(const Offset(50, 60), 90, [look.mid, look.deep]),
     );
     c.save();
     c.clipRRect(_outline.deflate(7));
-    // Woven lattice: two families of diagonals, a dot at each crossing.
-    final weave = Paint()
-      ..color = Palette.brass.withValues(alpha: 0.16)
-      ..strokeWidth = 0.8;
-    for (var k = -150.0; k < 260; k += 11) {
-      c.drawLine(Offset(k, 0), Offset(k + designH, designH), weave);
-      c.drawLine(Offset(k, designH), Offset(k + designH, 0), weave);
-    }
-    final dot = Paint()..color = Palette.brass.withValues(alpha: 0.28);
-    for (var y = 5.5; y < designH; y += 11) {
-      for (var x = ((y / 11).floor().isEven ? 0.0 : 5.5); x < designW; x += 11) {
-        c.drawCircle(Offset(x, y), 0.9, dot);
-      }
+    switch (look.pattern) {
+      case BackPattern.lattice:
+        // Woven lattice: two families of diagonals, a dot at each crossing.
+        final weave = Paint()
+          ..color = trim.withValues(alpha: 0.16)
+          ..strokeWidth = 0.8;
+        for (var k = -150.0; k < 260; k += 11) {
+          c.drawLine(Offset(k, 0), Offset(k + designH, designH), weave);
+          c.drawLine(Offset(k, designH), Offset(k + designH, 0), weave);
+        }
+        final dot = Paint()..color = trim.withValues(alpha: 0.28);
+        for (var y = 5.5; y < designH; y += 11) {
+          for (var x = ((y / 11).floor().isEven ? 0.0 : 5.5); x < designW; x += 11) {
+            c.drawCircle(Offset(x, y), 0.9, dot);
+          }
+        }
+      case BackPattern.rays:
+        // Sunburst: alternating wedges from the centre, with rings.
+        const ctr = Offset(50, 70);
+        final wedge = Paint()..color = trim.withValues(alpha: 0.12);
+        for (var i = 0; i < 36; i += 2) {
+          final a0 = i * math.pi / 18, a1 = (i + 1) * math.pi / 18;
+          c.drawPath(
+              Path()
+                ..moveTo(ctr.dx, ctr.dy)
+                ..lineTo(ctr.dx + math.cos(a0) * 120, ctr.dy + math.sin(a0) * 120)
+                ..lineTo(ctr.dx + math.cos(a1) * 120, ctr.dy + math.sin(a1) * 120)
+                ..close(),
+              wedge);
+        }
+        final ring = Paint()
+          ..color = trim.withValues(alpha: 0.2)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.7;
+        for (var r = 44.0; r < 100; r += 9) {
+          c.drawCircle(ctr, r, ring);
+        }
+      case BackPattern.chevron:
+        // Stacked chevrons, alternating strong and faint rows.
+        for (var y = -10.0, i = 0; y < designH + 10; y += 8, i++) {
+          final p = Paint()
+            ..color = trim.withValues(alpha: i.isEven ? 0.24 : 0.1)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.1;
+          final path = Path()..moveTo(-4, y + 6);
+          for (var x = -4.0; x < designW + 10; x += 12) {
+            path
+              ..lineTo(x + 6, y)
+              ..lineTo(x + 12, y + 6);
+          }
+          c.drawPath(path, p);
+        }
     }
     c.restore();
     final rim = Paint()
-      ..color = Palette.brass
+      ..color = trim
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4;
     c.drawRRect(_outline.deflate(5), rim);
@@ -279,29 +326,29 @@ abstract final class CardArt {
       ..lineTo(50, 104)
       ..lineTo(16, 70)
       ..close();
-    c.drawPath(med, Paint()..color = Palette.backDeep);
+    c.drawPath(med, Paint()..color = look.deep);
     c.drawPath(
         med,
         Paint()
-          ..color = Palette.brass
+          ..color = trim
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.4);
-    c.drawCircle(ctr, 20, Paint()..color = Palette.brass.withValues(alpha: 0.12));
+    c.drawCircle(ctr, 20, Paint()..color = trim.withValues(alpha: 0.12));
     c.drawCircle(
         ctr,
         20,
         Paint()
-          ..color = Palette.brass
+          ..color = trim
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.8);
     for (var s = 0; s < 4; s++) {
       final a = -math.pi / 2 + s * math.pi / 2;
-      SuitGlyphs.draw(c, s, ctr + Offset(math.cos(a), math.sin(a)) * 27, 3.2, Palette.brass, facet: false);
+      SuitGlyphs.draw(c, s, ctr + Offset(math.cos(a), math.sin(a)) * 27, 3.2, trim, facet: false);
     }
     final tp = TextPainter(
-      text: const TextSpan(
+      text: TextSpan(
         text: '52',
-        style: TextStyle(color: Palette.brass, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1),
+        style: TextStyle(color: trim, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1),
       ),
       textDirection: TextDirection.ltr,
     )..layout();

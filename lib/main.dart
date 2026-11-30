@@ -1,14 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'app/collection_screen.dart';
 import 'app/game_screen.dart';
 import 'app/launch_args.dart';
 import 'app/save.dart';
+import 'app/stats_screen.dart';
 import 'app/title_screen.dart';
 import 'art/card_sheet.dart';
-import 'art/palette.dart';
+import 'art/themes.dart';
 import 'engine/daily.dart';
 import 'engine/perks.dart';
+import 'engine/progress.dart';
 import 'engine/scoring.dart';
 import 'engine/tour.dart';
 import 'engine/tutorial.dart';
@@ -26,6 +29,8 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await Save.load();
   Haptics.enabled = Save.instance.haptics;
+  Looks.table = Save.instance.progress.table;
+  Looks.back = Save.instance.progress.back;
   runApp(FiftyTwoApp(args: args));
   // Audio loads after the first frame so it never holds up launch.
   Sound.init(effects: Save.instance.sound, music: Save.instance.music, startMusic: args['scene'] == null);
@@ -40,7 +45,7 @@ class FiftyTwoApp extends StatelessWidget {
     return MaterialApp(
       title: 'Fifty-Two',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, scaffoldBackgroundColor: Palette.feltDeep),
+      theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, scaffoldBackgroundColor: Looks.tableLook.deep),
       home: _home(),
     );
   }
@@ -53,7 +58,9 @@ class FiftyTwoApp extends StatelessWidget {
   Widget _home() {
     final seed = int.tryParse(args['seed'] ?? '');
     if (seed != null) {
-      final rule = args['rule'] == 'pairs' ? RuleCard.pairsZero : RuleCard.flushDouble;
+      final rule = args['rule'] == 'pairs'
+          ? RuleCard.pairsZero
+          : RuleCard.values.asNameMap()[args['rule']] ?? RuleCard.flushDouble;
       return GameScreen(mode: GameMode.practice, deal: practiceDeal(seed, rule));
     }
     final scene = args['scene'];
@@ -63,12 +70,74 @@ class FiftyTwoApp extends StatelessWidget {
   }
 }
 
+/// Waits for demo stats to be written, then shows [child].
+class _Seeded extends StatelessWidget {
+  const _Seeded(this.date, this.child);
+  final DateTime date;
+  final Widget Function() child;
+
+  static Future<void>? _seeding;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: _seeding ??= Save.instance.seedDemo(date),
+        builder: (context, snap) => snap.connectionState == ConnectionState.done ? child() : const SizedBox(),
+      );
+}
+
 /// Scripted states for the README screenshots.
 Widget sceneFor(String scene, DateTime date) {
   void after(double s, void Function() f) => Future<void>.delayed(Duration(milliseconds: (s * 1000).round()), f);
   switch (scene) {
     case 'title':
       return TitleScreen(today: date);
+    case 'title_demo':
+      return _Seeded(date, () => TitleScreen(today: date));
+    case 'stats':
+      return _Seeded(date, () => StatsScreen(today: date));
+    case 'stats_day':
+      return _Seeded(date, () => StatsScreen(today: date, picked: DateTime(date.year, date.month, date.day - 2), scroll: 380));
+    case 'stats_more':
+      return _Seeded(date, () => StatsScreen(today: date, scroll: 1100));
+    case 'collection':
+      return _Seeded(date, () => const CollectionScreen());
+    case 'collection_rules':
+      return _Seeded(date, () => const CollectionScreen(scroll: 900));
+    case 'themed':
+      // A deal on an unlocked table and back, a few hands in.
+      Looks.table = TableTheme.midnight;
+      Looks.back = CardBack.goldLeaf;
+      return GameScreen(
+        mode: GameMode.practice,
+        deal: practiceDeal(424242, RuleCard.straightDouble),
+        onReady: (g, s) => after(1.0, () => g.autoplay(3)),
+      );
+    case 'unlock':
+      // The last hand of a deal that ranks up and unlocks a perk.
+      return GameScreen(
+        mode: GameMode.practice,
+        deal: practiceDeal(777001, RuleCard.tripsDouble),
+        onReady: (g, s) {
+          Save.instance.progress.xp = xpAt(4) - 12;
+          after(1.0, () {
+            g.autoplay(9);
+            g.botPlayAnimated();
+          });
+        },
+      );
+    case 'tour_perk_new':
+      // A perk offer of two unlockable perks.
+      final t = Tour(seed: 4242, pool: [Perk.straightEdge, Perk.fullBoat, Perk.pocketChange]);
+      t.finishDeal(999, 1);
+      return GameScreen(mode: GameMode.tour, tour: t);
+    case 'tour_full':
+      // The last deal of a tour with every perk unlocked and seven picked.
+      final t = Tour(seed: 4242, rules: RuleCard.values, pool: Perk.values);
+      for (var i = 0; i < 7; i++) {
+        t.finishDeal(999, 1);
+        t.pick(t.offer().first);
+      }
+      return GameScreen(mode: GameMode.tour, tour: t, onReady: (g, s) => after(1.2, () => g.autoplay(2)));
     case 'howto':
       return TitleScreen(today: date, showHowTo: true);
     case 'welcome':

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../art/palette.dart';
 import '../art/table.dart';
+import '../art/themes.dart';
+import '../engine/progress.dart';
 import '../game/haptics.dart';
 import '../game/sound.dart';
 
@@ -186,17 +188,20 @@ class TableBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
-        RepaintBoundary(child: CustomPaint(painter: _TablePainter())),
+        RepaintBoundary(child: CustomPaint(painter: _TablePainter(Looks.table))),
         ?child,
       ]);
 }
 
 class _TablePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) => TableArt.draw(canvas, size, printed: false);
+  _TablePainter(this.theme);
+  final TableTheme theme;
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  void paint(Canvas canvas, Size size) => TableArt.draw(canvas, size, printed: false, theme: theme);
+
+  @override
+  bool shouldRepaint(covariant _TablePainter old) => old.theme != theme;
 }
 
 /// Fade-and-rise page transition used between menus and the table.

@@ -3,41 +3,45 @@ import 'dart:ui';
 
 import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle, TextDirection, FontWeight;
 
+import '../engine/progress.dart';
 import 'palette.dart';
 import 'suits.dart';
+import 'themes.dart';
 
 /// The card room, drawn in code: a teal felt table under a hanging lantern,
 /// framed by a walnut rail with a brass inlay. Cached as one picture per size.
 abstract final class TableArt {
-  static final Map<(int, int), Picture> _cache = {};
+  static final Map<(int, int, TableTheme), Picture> _cache = {};
 
-  static final Map<(int, int), Image> _images = {};
+  static final Map<(int, int, TableTheme), Image> _images = {};
 
   /// Draws the table from a raster cache (2x), which is cheaper per frame
-  /// than replaying thousands of felt fibres.
-  static void drawCached(Canvas c, Size s, {bool printed = true}) {
-    final key = (s.width.round() * (printed ? 1 : -1), s.height.round());
+  /// than replaying thousands of felt fibres. [theme] defaults to the one in use.
+  static void drawCached(Canvas c, Size s, {bool printed = true, TableTheme? theme}) {
+    final t = theme ?? Looks.table;
+    final key = (s.width.round() * (printed ? 1 : -1), s.height.round(), t);
     final img = _images.putIfAbsent(key, () {
       final rec = PictureRecorder();
       final cv = Canvas(rec)..scale(2);
-      _paint(cv, s, printed);
+      _paint(cv, s, printed, Looks.tableLookOf(t));
       return rec.endRecording().toImageSync((s.width * 2).round(), (s.height * 2).round());
     });
     c.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()), Offset.zero & s,
         Paint()..filterQuality = FilterQuality.medium);
   }
 
-  static void draw(Canvas c, Size s, {bool printed = true}) {
-    final key = (s.width.round() * (printed ? 1 : -1), s.height.round());
+  static void draw(Canvas c, Size s, {bool printed = true, TableTheme? theme}) {
+    final t = theme ?? Looks.table;
+    final key = (s.width.round() * (printed ? 1 : -1), s.height.round(), t);
     final pic = _cache.putIfAbsent(key, () {
       final rec = PictureRecorder();
-      _paint(Canvas(rec), s, printed);
+      _paint(Canvas(rec), s, printed, Looks.tableLookOf(t));
       return rec.endRecording();
     });
     c.drawPicture(pic);
   }
 
-  static void _paint(Canvas c, Size s, bool printed) {
+  static void _paint(Canvas c, Size s, bool printed, TableLook look) {
     final r = Offset.zero & s;
     // Felt: lit from above, falling off to the rail.
     c.drawRect(
@@ -46,7 +50,7 @@ abstract final class TableArt {
         ..shader = Gradient.radial(
           Offset(s.width / 2, s.height * 0.42),
           s.height * 0.75,
-          const [Palette.feltLight, Palette.felt, Palette.feltDeep],
+          [look.light, look.felt, look.deep],
           const [0, 0.55, 1],
         ),
     );

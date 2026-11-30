@@ -92,7 +92,7 @@ final _pages = <_Page>[
   ),
   _Page(
     'Go on tour',
-    'A tour is 8 deals in a row with par rising each deal. Beat par to go on, and pick 1 of 2 perks that last the rest of the tour. Miss par and the tour ends.',
+    'A tour is 8 deals in a row with par rising each deal. Beat par to go on, and pick 1 of 2 perks that last the rest of the tour. Miss par and the tour ends. Every deal earns XP: rank up to unlock rule cards, perks, tables and card backs.',
     (c, s) {
       for (var i = 0; i < 8; i++) {
         final x = s.width / 2 - 112 + i * 32.0;

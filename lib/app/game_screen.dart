@@ -5,23 +5,29 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../art/palette.dart';
-import '../art/suits.dart';
+import '../art/perk_art.dart';
 import '../art/table.dart';
 import '../engine/daily.dart';
 import '../engine/perks.dart';
+import '../engine/progress.dart';
+import '../art/themes.dart';
 import '../engine/scoring.dart';
+import '../engine/stats.dart';
 import '../engine/tour.dart';
 import '../game/fifty_two_game.dart';
 import '../game/haptics.dart';
 import '../game/sound.dart';
 import 'how_to.dart';
+import 'progress_widgets.dart';
 import 'save.dart';
 import 'title_screen.dart' show loadDaily;
 import 'widgets.dart';
 
+/// A practice deal from a random seed, with a rule card from those unlocked.
 Deal randomPractice() {
   final seed = math.Random().nextInt(900000) + 100000;
-  return practiceDeal(seed, RuleCard.values[seed % RuleCard.values.length]);
+  final rules = Save.ready ? Save.instance.progress.rules : RuleCard.classic;
+  return practiceDeal(seed, rules[seed % rules.length]);
 }
 
 /// One table: the Flame game plus its Flutter overlays (results, perks,
@@ -76,11 +82,15 @@ class GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// What the last finished deal earned, for the end panel.
+  ProgressReport? report;
+
   Future<void> _finished(FiftyTwoGame g) async {
-    final total = g.state.total, par = g.deal.par;
+    final st = g.state;
+    final total = st.total, par = g.deal.par;
     switch (widget.mode) {
       case GameMode.daily:
-        await Save.instance.recordDaily(widget.date ?? DateTime.now(), total, g.shareText());
+        break;
       case GameMode.practice:
         await Save.instance.recordPractice(total - par);
       case GameMode.tour:
@@ -89,6 +99,23 @@ class GameScreenState extends State<GameScreen> {
       case GameMode.tutorial:
         await Save.instance.markSeenTutorial();
     }
+    report = await Save.instance.recordDeal(
+      mode: switch (widget.mode) {
+        GameMode.daily => StatMode.daily,
+        GameMode.tour => StatMode.tour,
+        GameMode.practice => StatMode.practice,
+        GameMode.tutorial => null,
+      },
+      score: total,
+      par: par,
+      handCats: [for (final h in st.history) h.cat],
+      handPoints: [for (final h in st.history) h.points],
+      bountiesHit: st.bountiesHit,
+      bountyCount: st.bounties.length,
+      date: widget.mode == GameMode.daily ? (widget.date ?? DateTime.now()) : null,
+      share: g.shareText(),
+      tour: tour,
+    );
     if (total >= par) {
       Haptics.heavy();
       Sound.win();
@@ -104,11 +131,13 @@ class GameScreenState extends State<GameScreen> {
   void showPerks() => _show('perk');
 
   void _replay() {
+    report = null;
     hideOverlays();
     game.restart();
   }
 
   void _nextDeal() {
+    report = null;
     hideOverlays();
     game.loadDeal(tour!.currentDeal);
   }
@@ -122,13 +151,15 @@ class GameScreenState extends State<GameScreen> {
   }
 
   void _newTour() {
-    Navigator.of(context).pushReplacement(fadeRoute(GameScreen(mode: GameMode.tour, tour: Tour(seed: math.Random().nextInt(1 << 30)))));
+    final t = Save.instance.newTour(math.Random().nextInt(1 << 30));
+    Save.instance.saveTour(t);
+    Navigator.of(context).pushReplacement(fadeRoute(GameScreen(mode: GameMode.tour, tour: t)));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Palette.feltDeep,
+      backgroundColor: Looks.tableLook.deep,
       body: GameWidget<FiftyTwoGame>(
         game: game,
         overlayBuilderMap: {
@@ -202,6 +233,7 @@ class _EndPanel extends StatelessWidget {
         add('MAIN MENU', () => Navigator.of(context).pop());
       case GameMode.practice:
         add('NEW DEAL', () {
+          screen.report = null;
           screen.hideOverlays();
           g.loadDeal(randomPractice());
         }, style: PlaqueStyle.brass);
@@ -252,6 +284,7 @@ class _EndPanel extends StatelessWidget {
                 text: '${g.state.burnsUsed} burns'),
           ]),
           if (tour != null) ...[const SizedBox(height: 14), _TourTrack(tour: tour)],
+          if (screen.report case final r?) ...[const SizedBox(height: 14), ProgressStrip(report: r)],
           const SizedBox(height: 14),
           if (mode == GameMode.tutorial)
             Text(
@@ -395,11 +428,13 @@ class _PerkCard extends StatelessWidget {
             const SizedBox(height: 6),
             SizedBox(width: 90, height: 80, child: CustomPaint(painter: _PerkIcon(perk))),
             const SizedBox(height: 10),
-            Text(perk.title.toUpperCase(),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Palette.brass, fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+            // Longer names shrink to fit rather than cut off.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(perk.title.toUpperCase(),
+                  maxLines: 1,
+                  style: const TextStyle(color: Palette.brass, fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+            ),
             const SizedBox(height: 8),
             Expanded(
               child: Text(perk.text,
@@ -418,49 +453,7 @@ class _PerkIcon extends CustomPainter {
   final Perk perk;
 
   @override
-  void paint(Canvas c, Size s) {
-    final ctr = Offset(s.width / 2, s.height / 2);
-    final line = Paint()
-      ..color = Palette.brass
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4
-      ..strokeCap = StrokeCap.round;
-    c.drawCircle(ctr, 38, Paint()..color = Palette.brass.withValues(alpha: 0.10));
-    switch (perk) {
-      case Perk.extraPeek:
-        final eye = Path()
-          ..moveTo(ctr.dx - 30, ctr.dy)
-          ..quadraticBezierTo(ctr.dx, ctr.dy - 26, ctr.dx + 30, ctr.dy)
-          ..quadraticBezierTo(ctr.dx, ctr.dy + 26, ctr.dx - 30, ctr.dy);
-        c.drawPath(eye, line);
-        c.drawCircle(ctr, 9, Paint()..color = Palette.brass);
-        c.drawCircle(ctr, 3.5, Paint()..color = const Color(0xFF1E1638));
-      case Perk.flushFever:
-        for (var i = 0; i < 5; i++) {
-          SuitGlyphs.draw(c, 1, ctr + Offset((i - 2) * 15.0, (i - 2).abs() * 5.0 - 6), 8, Palette.suits[1]);
-        }
-        final x2 = TextPainter(
-            text: const TextSpan(text: '×2', style: TextStyle(color: Palette.ink, fontSize: 18, fontWeight: FontWeight.w900)),
-            textDirection: TextDirection.ltr)
-          ..layout();
-        x2.paint(c, ctr + Offset(-x2.width / 2, 12));
-      case Perk.richBounties:
-        Icons52.target(c, ctr - const Offset(0, 6), 22, Palette.bounty);
-        final t = TextPainter(
-            text: const TextSpan(text: '×1.5', style: TextStyle(color: Palette.ink, fontSize: 16, fontWeight: FontWeight.w900)),
-            textDirection: TextDirection.ltr)
-          ..layout();
-        t.paint(c, ctr + Offset(-t.width / 2, 20));
-      case Perk.fourthBounty:
-        for (var i = 0; i < 4; i++) {
-          Icons52.target(c, ctr + Offset((i % 2 - 0.5) * 34, (i ~/ 2 - 0.5) * 34), 13, i == 3 ? Palette.ink : Palette.bounty);
-        }
-      case Perk.freeBurn:
-        Icons52.flame(c, ctr - const Offset(0, 4), 50);
-        c.drawLine(ctr + const Offset(14, 22), ctr + const Offset(20, 28), line..color = Palette.good);
-        c.drawLine(ctr + const Offset(20, 28), ctr + const Offset(32, 12), line);
-    }
-  }
+  void paint(Canvas c, Size s) => PerkArt.draw(c, perk, Offset(s.width / 2, s.height / 2));
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;

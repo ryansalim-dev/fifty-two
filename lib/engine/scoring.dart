@@ -19,15 +19,24 @@ enum HandCat {
   final int basePoints;
 }
 
-/// Rule cards. The playtest found these two worked best.
+/// Rule cards: one per deal. The first two are the playtest's and the only
+/// ones the daily deal uses; the rest are unlocked by table rank and join
+/// tour and practice deals (see progress.dart).
 enum RuleCard {
   flushDouble('Flush Fever', 'Flushes score double', 'flush_double'),
-  pairsZero('Pairs Are Cheap', 'Pairs score zero', 'pairs_zero');
+  pairsZero('Pairs Are Cheap', 'Pairs score zero', 'pairs_zero'),
+  straightDouble('Straight Shooter', 'Straights score double', 'straight_double'),
+  tripsDouble('Set Piece', 'Three of a kind scores double', 'trips_double'),
+  fullHouseDouble('Crowded House', 'Full houses score double', 'full_house_double'),
+  slim('Slim Pickings', 'Pairs and two pair score zero', 'slim');
 
   const RuleCard(this.title, this.text, this.simKey);
   final String title;
   final String text;
   final String simKey;
+
+  /// The two rule cards everyone starts with. The daily deal alternates them.
+  static const classic = [flushDouble, pairsZero];
 }
 
 bool _isStraight(List<int> ranks) {
@@ -80,12 +89,31 @@ HandCat category(List<CardId> five) {
   return HandCat.high;
 }
 
-int points(HandCat cat, RuleCard? rule, {bool flushFever = false}) {
+int points(
+  HandCat cat,
+  RuleCard? rule, {
+  bool flushFever = false,
+  bool straightEdge = false,
+  bool fullBoat = false,
+  bool pocketChange = false,
+}) {
   var p = cat.basePoints;
-  if (rule == RuleCard.pairsZero && cat == HandCat.pair) p = 0;
-  if (cat == HandCat.flush) {
-    // Flush Fever as a rule card and as a tour perk stack: x2, or x3 with both.
-    p *= 1 + (rule == RuleCard.flushDouble ? 1 : 0) + (flushFever ? 1 : 0);
+  if ((rule == RuleCard.pairsZero || rule == RuleCard.slim) && cat == HandCat.pair) p = 0;
+  if (rule == RuleCard.slim && cat == HandCat.twoPair) p = 0;
+  // A rule card and the matching tour perk stack: x2, or x3 with both.
+  switch (cat) {
+    case HandCat.flush:
+      p *= 1 + (rule == RuleCard.flushDouble ? 1 : 0) + (flushFever ? 1 : 0);
+    case HandCat.straight:
+      p *= 1 + (rule == RuleCard.straightDouble ? 1 : 0) + (straightEdge ? 1 : 0);
+    case HandCat.fullHouse:
+      p *= 1 + (rule == RuleCard.fullHouseDouble ? 1 : 0) + (fullBoat ? 1 : 0);
+    case HandCat.trips:
+      if (rule == RuleCard.tripsDouble) p *= 2;
+    case HandCat.pair:
+    case HandCat.twoPair:
+      if (pocketChange) p += 3;
+    default:
   }
   return p;
 }
@@ -115,9 +143,19 @@ final List<List<int>> combos6 = combos(6, 5);
 /// Scores with caches, like the simulator's Scorer, plus the deal's bounties.
 /// [mask] arguments are the set of bounties still open (bit i = bounty i).
 class Scorer {
-  Scorer(this.rule, {this.flushFever = false, this.bounties = const []});
+  Scorer(
+    this.rule, {
+    this.flushFever = false,
+    this.straightEdge = false,
+    this.fullBoat = false,
+    this.pocketChange = false,
+    this.bounties = const [],
+  });
   final RuleCard? rule;
   final bool flushFever;
+  final bool straightEdge;
+  final bool fullBoat;
+  final bool pocketChange;
   final List<Bounty> bounties;
 
   final Map<int, HandCat> _catCache = {};
@@ -147,7 +185,8 @@ class Scorer {
   HandCat cat(List<CardId> five) =>
       _catCache.putIfAbsent(keyOf(five), () => category(five));
 
-  int pointsOf(HandCat c) => points(c, rule, flushFever: flushFever);
+  int pointsOf(HandCat c) =>
+      points(c, rule, flushFever: flushFever, straightEdge: straightEdge, fullBoat: fullBoat, pocketChange: pocketChange);
 
   /// Hand points only, no bounties.
   int score(List<CardId> five) => pointsOf(cat(five));

@@ -9,6 +9,7 @@ import 'package:flutter/painting.dart' show TextStyle, FontWeight, TextAlign;
 import '../art/card_art.dart';
 import '../art/palette.dart';
 import '../art/table.dart';
+import '../art/themes.dart';
 import '../art/suits.dart';
 import '../engine/bounties.dart';
 import '../engine/cards.dart';
@@ -88,7 +89,7 @@ class FiftyTwoGame extends FlameGame {
   _T _step = _T.done;
 
   @override
-  Color backgroundColor() => Palette.feltDeep;
+  Color backgroundColor() => Looks.tableLook.deep;
 
   @override
   Future<void> onLoad() async {
@@ -810,9 +811,16 @@ class FiftyTwoGame extends FlameGame {
     final sub = deal.loadout.perks.isEmpty
         ? deal.rule.title
         : [for (final p in Perk.values) if (deal.loadout.has(p)) p.title].join(' · ');
-    final subT = layoutText(sub, const TextStyle(color: Palette.inkDim, fontSize: 10.5, fontWeight: FontWeight.w700),
+    var subT = layoutText(sub, const TextStyle(color: Palette.inkDim, fontSize: 10.5, fontWeight: FontWeight.w700),
         maxWidth: s.x - 120, align: TextAlign.center);
-    subT.paint(c, Offset((s.x - subT.width) / 2, 68));
+    var subY = 68.0;
+    if (subT.height > 16) {
+      // A long perk list: two tight lines that stay clear of the plaques.
+      subT = layoutText(sub, const TextStyle(color: Palette.inkDim, fontSize: 9.5, fontWeight: FontWeight.w700, height: 1.05),
+          maxWidth: s.x - 116, align: TextAlign.center);
+      subY = 65;
+    }
+    subT.paint(c, Offset((s.x - subT.width) / 2, subY));
 
     // Score plaque.
     const sr = Rect.fromLTWH(16, 90, 124, 62);
@@ -988,8 +996,8 @@ class FiftyTwoGame extends FlameGame {
                 color: !open ? Palette.good : (live ? Palette.ink : Palette.inkFaint),
                 fontSize: fs,
                 fontWeight: FontWeight.w900,
-                letterSpacing: 0.4));
-        if (t.width <= cw - 14 || fs <= 7) break;
+                letterSpacing: fs < 8 ? 0 : 0.4));
+        if (t.width <= cw - 14 || fs <= 6) break;
         fs -= 0.5;
       }
       t.paint(c, Offset(r.left + 8, r.top + 30));

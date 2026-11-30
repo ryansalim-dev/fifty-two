@@ -8,6 +8,7 @@ import 'package:flutter/painting.dart'
 import 'package:flutter/widgets.dart' show SizedBox, WidgetSpan;
 
 import '../art/palette.dart';
+import '../art/rule_art.dart';
 import '../art/suits.dart';
 import '../engine/scoring.dart';
 import 'haptics.dart';
@@ -209,20 +210,7 @@ class RuleCardComponent extends PositionComponent {
     kicker.paint(canvas, Offset((size.x - kicker.width) / 2, 12));
 
     // Icon: the rule, drawn.
-    final c = Offset(size.x / 2, 40);
-    switch (rule) {
-      case RuleCard.flushDouble:
-        for (var i = 0; i < 5; i++) {
-          SuitGlyphs.draw(canvas, 1, c + Offset((i - 2) * 13.0, (i - 2).abs() * 3.0 - 4), 5.5, Palette.brass, facetColor: const Color(0xFF2A1F12));
-        }
-        final x2 = layoutText('×2', const TextStyle(color: Palette.ink, fontSize: 15, fontWeight: FontWeight.w900));
-        x2.paint(canvas, c + Offset(-x2.width / 2, 8));
-      case RuleCard.pairsZero:
-        SuitGlyphs.draw(canvas, 0, c + const Offset(-9, -2), 10, Palette.brass, facetColor: const Color(0xFF2A1F12));
-        SuitGlyphs.draw(canvas, 3, c + const Offset(9, -2), 10, Palette.brass, facetColor: const Color(0xFF2A1F12));
-        final z = layoutText('= 0', const TextStyle(color: Palette.ink, fontSize: 15, fontWeight: FontWeight.w900));
-        z.paint(canvas, c + Offset(-z.width / 2, 10));
-    }
+    RuleArt.icon(canvas, rule, Offset(size.x / 2, 40));
 
     final title = layoutText(rule.title.toUpperCase(),
         const TextStyle(color: Palette.brass, fontSize: 11.5, fontWeight: FontWeight.w900, letterSpacing: 1.2),

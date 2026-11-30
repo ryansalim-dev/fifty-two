@@ -4,11 +4,17 @@ enum Perk {
   flushFever('Flush Fever', 'Flushes score x2 (x3 on a Flush Fever deal)'),
   richBounties('Big Game', 'Bounties pay x1.5'),
   fourthBounty('Long List', 'A 4th bounty every deal'),
-  freeBurn('Clean Burn', 'Your 3rd burn no longer shortens the last hand');
+  freeBurn('Clean Burn', 'Your 3rd burn no longer shortens the last hand'),
+  straightEdge('Straight Edge', 'Straights x2 (x3 on a Straight Shooter deal)'),
+  fullBoat('Full Boat', 'Full houses x2 (x3 on a Crowded House deal)'),
+  pocketChange('Pocket Change', 'Pairs and two pair score +3');
 
   const Perk(this.title, this.text);
   final String title;
   final String text;
+
+  /// The perks everyone starts with; the rest are unlocked by table rank.
+  static const starter = [extraPeek, flushFever, richBounties, fourthBounty, freeBurn];
 }
 
 /// The perks in play for one deal. The daily and practice deals use none.

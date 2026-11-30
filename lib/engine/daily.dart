@@ -47,7 +47,7 @@ int dateKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
 Deal dailyDeal(DateTime date) {
   final key = dateKey(date);
   final dayIndex = DateTime.utc(date.year, date.month, date.day).millisecondsSinceEpoch ~/ 86400000;
-  final rule = RuleCard.values[dayIndex % RuleCard.values.length];
+  final rule = RuleCard.classic[dayIndex % RuleCard.classic.length];
   final (lo, hi) = parBand[rule]!;
   for (var k = 0; k < 64; k++) {
     final seed = key * 100 + k;

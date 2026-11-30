@@ -65,7 +65,14 @@ class GameState {
   int burnsUsed = 0;
   bool burnedThisHand = false;
 
-  late final Scorer scorer = Scorer(rule, flushFever: loadout.flushFever, bounties: bounties);
+  late final Scorer scorer = Scorer(
+    rule,
+    flushFever: loadout.flushFever,
+    straightEdge: loadout.has(Perk.straightEdge),
+    fullBoat: loadout.has(Perk.fullBoat),
+    pocketChange: loadout.has(Perk.pocketChange),
+    bounties: bounties,
+  );
 
   int get turn => history.length; // 0-based hands already played
   bool get isOver => history.length >= handsPerDeck;

@@ -311,7 +311,7 @@ void main() {
       }
       expect(t.status, TourStatus.won);
       expect(t.cleared, tourLength);
-      expect(t.perks.length, Perk.values.length);
+      expect(t.perks.length, Perk.starter.length);
     });
 
     test('saves and loads', () {
