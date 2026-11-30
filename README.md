@@ -20,6 +20,14 @@ You hold 7 cards and can see the next 3 in the deck. Each turn you play 5 of you
 |---|---|---|
 | ![](docs/screenshots/10_welcome.jpg) | ![](docs/screenshots/11_guided_burn.jpg) | ![](docs/screenshots/12_pause.jpg) |
 
+| Rank up and unlock | Unlocks: tables and backs | An unlocked table, back and rule |
+|---|---|---|
+| ![](docs/screenshots/13_rankup.jpg) | ![](docs/screenshots/14_unlocks.jpg) | ![](docs/screenshots/15_themed.jpg) |
+
+| Stats | Daily calendar | Unlocked perks on tour |
+|---|---|---|
+| ![](docs/screenshots/16_stats.jpg) | ![](docs/screenshots/17_calendar.jpg) | ![](docs/screenshots/18_new_perks.jpg) |
+
 ![All 52 faces and the back](docs/screenshots/sheet.png)
 
 Screenshots come from throwaway, headless simulators (created, booted, shot with `tool/sim_shots.sh`, then deleted): iPhone 17 Pro and iPhone 18 Pro Max. Layout is also checked on an iPhone SE (3rd generation); `docs/qa/` has before/after shots of the fixes.
@@ -40,7 +48,7 @@ Screenshots come from throwaway, headless simulators (created, booted, shot with
   | Any full house | +30 |
 
   A bounty greys out ("out of reach") as soon as the hand plus the deck can no longer make it. The deck tracker (tap the odds panel) shows every card still to come.
-- **Rule card**: one per deal, *Flush Fever* (flushes x2) or *Pairs Are Cheap* (pairs score zero). The daily deal alternates them by date.
+- **Rule card**: one per deal. Everyone starts with *Flush Fever* (flushes x2) and *Pairs Are Cheap* (pairs score zero), and the daily deal always alternates those two by date. Four more unlock by rank and join tour and practice deals: *Straight Shooter* (straights x2), *Set Piece* (three of a kind x2), *Crowded House* (full houses x2) and *Slim Pickings* (pairs and two pair score zero). Par is always the bot playing the same rule, so every rule card is fair.
 - **Par**: the par bot's score on this exact deal (see below). The HUD shows par pace hand by hand.
 - **Daily deal**: one shared deal per local date, no perks. Deals are curated: the first seed for the date whose par falls in a mid band is used.
 - **Tour**: 8 deals in a row. Tour par is the bot's score times 0.70 on deal 1, rising by 0.065 each deal (1.155 on deal 8). Beat it to go on and pick 1 of 2 perks for the rest of the tour; miss it and the tour ends. Perks:
@@ -53,9 +61,15 @@ Screenshots come from throwaway, headless simulators (created, booted, shot with
   | Long List | a 4th bounty every deal |
   | Clean Burn | your 3rd burn goes under the deck instead of out of the game, so the last hand stays full |
 
-  +2 peek was cut as too strong, and a plain +1 burn as too weak.
+  | Straight Edge (rank 4) | straights x2 (x3 on a Straight Shooter deal) |
+  | Full Boat (rank 8) | full houses x2 (x3 on a Crowded House deal) |
+  | Pocket Change (rank 12) | pairs and two pair score +3 |
+
+  +2 peek was cut as too strong, and a plain +1 burn as too weak. A tour deals from the rule cards and perks you had unlocked when it started (saved with it), so an unlock mid-tour never changes the tour you're on.
+- **Rank and unlocks** (`lib/engine/progress.dart`): every finished deal earns XP: 10 for playing, +15 for beating par, +5 per bounty. A tour deal you clear adds 10 for each deal cleared so far, and winning a tour adds 60, so a long tour run is the fastest way up. Rank n needs 40 + 20(n-1) more XP. Each rank from 2 to 15 unlocks one thing (rule card, perk, table or card back), and three feats unlock their own: clear 5 deals in a tour (Ember Room table), win a tour (Gold Leaf back), play the daily 7 days in a row (Ivory Chevron back). The end panel shows the XP, the rank bar filling and anything new; **Unlocks** on the title screen lists everything and lets you pick a table (6 felts) and card back (6 backs in three patterns: lattice, rays, chevron).
+- **Stats** (`lib/engine/stats.dart`): deals played and how often you beat par (overall and per mode), the par streak (deals in a row at or above par) and its best, the daily streak and its best, best daily/tour/practice runs, best single hand, bounties paid and a count of every hand type played. A calendar shows each month's daily deals: brass for par beaten, red for short, a ring for a day played late. Tap a day for its best, par and grid, or to play that deal. Past deals count for stats and XP but not for the streak.
 - **Share grid**: one coloured square per hand, plus bounties hit and burns used (`🎯 2/3  🔥 2/3`).
-- **Saves**: tour progress, daily bests and streak, and settings are kept locally (shared_preferences).
+- **Saves**: tour progress, rank and unlocks, stats, the daily log and settings are kept locally (shared_preferences). Older saves (loose daily best and tour keys) migrate on first load.
 
 ## The look
 
@@ -76,6 +90,8 @@ Every visual is drawn in code; there are no image files. See `lib/art/`. Canvas 
 - `suits.dart`: original suit glyphs built from simple geometry, each with a thin "facet" cut line.
 - `card_art.dart`: card faces (paper stock, clipped inner frame, pip layouts) and court emblems instead of portraits: **J** a lantern, **Q** a crescent, **K** a sun. Aces sit in an orbit ring. The back is a woven brass lattice around a "52" medallion. Pictures are cached per card, so drawing is cheap at any size.
 - `table.dart`: the felt, lantern glow and rail (rasterised once), the "52" sun-and-crescent emblem on the title screen, and HUD icons (flame for burns, target for bounties).
+- `themes.dart`: the six table felts and six card backs, and which are in use.
+- `rule_art.dart`, `perk_art.dart`: rule card and perk icons, shared by the table, perk picker and Unlocks screen.
 - `palette.dart`: a four-colour deck (spades ink, hearts vermilion, diamonds saffron, clubs jade) so flush draws read at a glance on a phone.
 
 Open the web build with `?sheet=1` to see every card on one page.
@@ -94,14 +110,18 @@ lib/
     game_state.dart  one run through a deck: burn, play, bounties; parGame/parRun, greedyFor
     daily.dart     date -> curated seed, rule card and par
     tour.dart      8-deal tour: deal seeds, rising par, perk offers, JSON save
+    progress.dart  XP, ranks, the unlock list, tables and card backs
+    stats.dart     lifetime stats and the daily log (streaks, calendar)
   art/             procedural assets
   game/            Flame: the table, cards (tap and drag), HUD, effects, haptics
-  app/             Flutter: title screen, how to play, game screen overlays, local save
+  app/             Flutter: title screen, how to play, game screen overlays, stats, unlocks, local save
   main.dart        launch options and scripted screenshot scenes
 test/engine_test.dart        scoring parity with sim.py (4,020 hands), RNG, loop, burn, short hand,
                              bounties, par bot, tour
 test/app_smoke_test.dart     every screenshot scene builds and animates without errors
 test/tutorial_test.dart      the guided deal's burn reaches a bounty
+test/progress_test.dart      new rules and perks, tour pools and old saves, ranks and unlocks,
+                             streaks, stats, save migration
 tool/parity.dart             VM vs JS digest of deals, bounties, tours and pars
 tool/bands.dart              par distribution per rule card (daily par bands)
 tool/tour_sim.dart           how far the bot gets through tours (tour par tuning)
