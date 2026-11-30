@@ -123,8 +123,17 @@ class Sparks extends Component {
 /// Text that pops, floats up and fades: "+25", "BOUNTY!".
 class FloatText extends PositionComponent {
   FloatText(this.text, Vector2 at,
-      {this.color = const Color(0xFFFFE19A), this.fontSize = 20, this.rise = 46, this.life = 1.1, this.delay = 0})
+      {this.color = const Color(0xFFFFE19A),
+      this.fontSize = 20,
+      this.rise = 46,
+      this.life = 1.1,
+      this.delay = 0,
+      this.boundsWidth})
       : super(position: at, anchor: Anchor.center, priority: 950);
+
+  /// Keep the text inside 0..boundsWidth (with a margin) so it never runs
+  /// off the table edge.
+  final double? boundsWidth;
   final String text;
   final Color color;
   final double fontSize;
@@ -141,6 +150,15 @@ class FloatText extends PositionComponent {
         shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 6, offset: Offset(0, 2))],
       ));
   late final double _y0 = position.y;
+
+  @override
+  void onLoad() {
+    final bw = boundsWidth;
+    if (bw != null) {
+      final half = _tp.width / 2 + 22;
+      position.x = position.x.clamp(half, math.max(half, bw - half));
+    }
+  }
 
   @override
   void update(double dt) {

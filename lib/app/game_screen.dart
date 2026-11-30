@@ -13,8 +13,10 @@ import '../engine/scoring.dart';
 import '../engine/tour.dart';
 import '../game/fifty_two_game.dart';
 import '../game/haptics.dart';
+import '../game/sound.dart';
 import 'how_to.dart';
 import 'save.dart';
+import 'title_screen.dart' show loadDaily;
 import 'widgets.dart';
 
 Deal randomPractice() {
@@ -52,6 +54,7 @@ class GameScreenState extends State<GameScreen> {
       onFinished: _finished,
       onMenu: () => _show('menu'),
       onHelp: () => _show('help'),
+      onTutorialDone: () => Save.instance.markSeenTutorial(),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await game.loaded;
@@ -83,16 +86,21 @@ class GameScreenState extends State<GameScreen> {
       case GameMode.tour:
         tour!.finishDeal(total, par);
         await Save.instance.saveTour(tour);
+      case GameMode.tutorial:
+        await Save.instance.markSeenTutorial();
     }
     if (total >= par) {
       Haptics.heavy();
+      Sound.win();
     } else {
       Haptics.medium();
+      Sound.lose();
     }
     _show('end');
   }
 
   void showEnd() => _show('end');
+  void showMenu() => _show('menu');
   void showPerks() => _show('perk');
 
   void _replay() {
@@ -109,6 +117,7 @@ class GameScreenState extends State<GameScreen> {
     tour!.pick(p);
     Save.instance.saveTour(tour);
     Haptics.heavy();
+    Sound.perk();
     _nextDeal();
   }
 
@@ -134,8 +143,9 @@ class GameScreenState extends State<GameScreen> {
 }
 
 class _Scrim extends StatelessWidget {
-  const _Scrim({required this.child});
+  const _Scrim({required this.child, this.dim = 0.62});
   final Widget child;
+  final double dim;
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
@@ -143,7 +153,7 @@ class _Scrim extends StatelessWidget {
         duration: const Duration(milliseconds: 320),
         curve: Curves.easeOutCubic,
         builder: (_, t, c) => ColoredBox(
-          color: Color.fromRGBO(0, 0, 0, 0.62 * t),
+          color: Color.fromRGBO(0, 0, 0, dim * t),
           child: Opacity(
             opacity: t,
             child: Transform.translate(offset: Offset(0, 30 * (1 - t)), child: c),
@@ -168,6 +178,7 @@ class _EndPanel extends StatelessWidget {
     final kicker = switch (mode) {
       GameMode.tour when tour!.status == TourStatus.won => 'TOUR COMPLETE',
       GameMode.tour when tour!.status == TourStatus.failed => 'TOUR OVER',
+      GameMode.tutorial => beat ? 'FIRST DEAL: PAR BEATEN' : 'FIRST DEAL DONE',
       _ => beat ? 'PAR BEATEN' : 'SHORT OF PAR',
     };
 
@@ -193,6 +204,15 @@ class _EndPanel extends StatelessWidget {
         add('NEW DEAL', () {
           screen.hideOverlays();
           g.loadDeal(randomPractice());
+        }, style: PlaqueStyle.brass);
+        add('REPLAY DEAL', screen._replay);
+        add('MAIN MENU', () => Navigator.of(context).pop());
+      case GameMode.tutorial:
+        add('PLAY TODAY\'S DEAL', () async {
+          final now = DateTime.now();
+          final deal = await loadDaily(now);
+          if (!context.mounted) return;
+          Navigator.of(context).pushReplacement(fadeRoute(GameScreen(mode: GameMode.daily, deal: deal, date: now)));
         }, style: PlaqueStyle.brass);
         add('REPLAY DEAL', screen._replay);
         add('MAIN MENU', () => Navigator.of(context).pop());
@@ -233,12 +253,20 @@ class _EndPanel extends StatelessWidget {
           ]),
           if (tour != null) ...[const SizedBox(height: 14), _TourTrack(tour: tour)],
           const SizedBox(height: 14),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: const Color(0x44000000), borderRadius: BorderRadius.circular(12)),
-            child: Text(g.shareText(), textAlign: TextAlign.center, style: const TextStyle(color: Palette.inkDim, fontSize: 13, height: 1.5)),
-          ),
+          if (mode == GameMode.tutorial)
+            Text(
+                beat
+                    ? 'You know the game. The daily deal is the same for everyone today: see how you do.'
+                    : 'Par is tough. The daily deal is the same for everyone today: give it a go.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Palette.inkDim, fontSize: 14, height: 1.4))
+          else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0x44000000), borderRadius: BorderRadius.circular(12)),
+              child: Text(g.shareText(), textAlign: TextAlign.center, style: const TextStyle(color: Palette.inkDim, fontSize: 13, height: 1.5)),
+            ),
           const SizedBox(height: 6),
           ...buttons,
         ]),
@@ -317,11 +345,15 @@ class _PerkPicker extends StatelessWidget {
     final offer = tour.offer();
     final next = tour.dealIndex;
     return _Scrim(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      dim: 0.84,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
         const BrassText('CHOOSE A PERK', size: 26, spacing: 3),
         const SizedBox(height: 8),
-        Text('It lasts for the rest of the tour. Next: deal ${next + 1} of $tourLength, par x${tourParScale(next).toStringAsFixed(2)}',
-            textAlign: TextAlign.center, style: const TextStyle(color: Palette.inkDim, fontSize: 13, fontWeight: FontWeight.w600)),
+        Text('It lasts for the rest of the tour.\nNext: deal ${next + 1} of $tourLength · par ×${tourParScale(next).toStringAsFixed(2)}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Palette.inkDim, fontSize: 13, fontWeight: FontWeight.w600, height: 1.4)),
         const SizedBox(height: 20),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           for (var i = 0; i < offer.length; i++) ...[
@@ -336,6 +368,7 @@ class _PerkPicker extends StatelessWidget {
           ],
         ]),
       ]),
+      ),
     );
   }
 }
@@ -458,19 +491,44 @@ class _PauseMenuState extends State<_PauseMenu> {
           PlaqueButton(label: 'RESTART DEAL', height: 50, style: PlaqueStyle.glass, onTap: s._replay),
           const SizedBox(height: 10),
           PlaqueButton(label: 'MAIN MENU', height: 50, style: PlaqueStyle.glass, onTap: () => Navigator.of(context).pop()),
-          const SizedBox(height: 6),
-          SwitchListTile(
-            value: Haptics.enabled,
-            activeThumbColor: Palette.brass,
-            title: const Text('Haptics', style: TextStyle(color: Palette.ink, fontWeight: FontWeight.w700)),
-            onChanged: (v) {
-              Haptics.enabled = v;
-              Save.instance.setHaptics(v);
-              setState(() {});
-            },
-          ),
+          const SizedBox(height: 10),
+          _Toggle('Sound', Sound.effects, (v) {
+            Sound.effects = v;
+            Save.instance.setSound(v);
+            if (v) Sound.tap();
+            setState(() {});
+          }),
+          _Toggle('Music', Sound.music, (v) {
+            Sound.setMusic(v);
+            Save.instance.setMusic(v);
+            setState(() {});
+          }),
+          _Toggle('Haptics', Haptics.enabled, (v) {
+            Haptics.enabled = v;
+            Save.instance.setHaptics(v);
+            if (v) Haptics.tap();
+            setState(() {});
+          }),
         ]),
       ),
     );
   }
+}
+
+/// One settings row in the pause menu.
+class _Toggle extends StatelessWidget {
+  const _Toggle(this.label, this.value, this.onChanged);
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 44,
+        child: Row(children: [
+          const SizedBox(width: 6),
+          Expanded(child: Text(label, style: const TextStyle(color: Palette.ink, fontSize: 16, fontWeight: FontWeight.w700))),
+          Switch(value: value, activeThumbColor: Palette.brass, onChanged: onChanged),
+        ]),
+      );
 }

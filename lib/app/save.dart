@@ -90,4 +90,14 @@ class Save {
 
   bool get haptics => _p.getBool('haptics') ?? true;
   Future<void> setHaptics(bool on) => _p.setBool('haptics', on);
+
+  bool get sound => _p.getBool('sound') ?? true;
+  Future<void> setSound(bool on) => _p.setBool('sound', on);
+
+  bool get music => _p.getBool('music') ?? true;
+  Future<void> setMusic(bool on) => _p.setBool('music', on);
+
+  /// The guided first deal: offered on first launch until played or skipped.
+  bool get seenTutorial => _p.getBool('seen_tutorial') ?? false;
+  Future<void> markSeenTutorial() => _p.setBool('seen_tutorial', true);
 }

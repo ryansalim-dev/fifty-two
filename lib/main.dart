@@ -11,8 +11,10 @@ import 'engine/daily.dart';
 import 'engine/perks.dart';
 import 'engine/scoring.dart';
 import 'engine/tour.dart';
+import 'engine/tutorial.dart';
 import 'game/fifty_two_game.dart';
 import 'game/haptics.dart';
+import 'game/sound.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +27,8 @@ Future<void> main() async {
   await Save.load();
   Haptics.enabled = Save.instance.haptics;
   runApp(FiftyTwoApp(args: args));
+  // Audio loads after the first frame so it never holds up launch.
+  Sound.init(effects: Save.instance.sound, music: Save.instance.music, startMusic: args['scene'] == null);
 }
 
 class FiftyTwoApp extends StatelessWidget {
@@ -55,7 +59,7 @@ class FiftyTwoApp extends StatelessWidget {
     final scene = args['scene'];
     if (scene != null) return sceneFor(scene, _date ?? DateTime(2026, 11, 30));
     if (_date != null) return GameScreen(mode: GameMode.daily, deal: dailyDeal(_date!), date: _date);
-    return TitleScreen(showHowTo: !Save.instance.seenHowTo);
+    return TitleScreen(showWelcome: !Save.instance.seenHowTo && !Save.instance.seenTutorial);
   }
 }
 
@@ -67,6 +71,45 @@ Widget sceneFor(String scene, DateTime date) {
       return TitleScreen(today: date);
     case 'howto':
       return TitleScreen(today: date, showHowTo: true);
+    case 'welcome':
+      return TitleScreen(today: date, showWelcome: true);
+    case 'tut_hand':
+    case 'tut_pick':
+    case 'tut_play':
+    case 'tut_peek':
+    case 'tut_bounty':
+    case 'tut_burn':
+    case 'tut_pick2':
+    case 'tut_wrap':
+      // The guided first deal, stepped through to the named lesson.
+      const steps = ['tut_hand', 'tut_pick', 'tut_play', 'tut_peek', 'tut_bounty', 'tut_burn', 'tut_pick2', 'tut_wrap'];
+      final upTo = steps.indexOf(scene);
+      return GameScreen(
+        mode: GameMode.tutorial,
+        deal: tutorialDeal(),
+        onReady: (g, s) {
+          final plan = g.tutorialPlan!;
+          final script = <void Function()>[
+            () => g.coach.tapContinue(), // -> pick
+            () => g.selectCards(plan.firstPlay), // -> play
+            g.playSelected, // -> peek
+            () => g.coach.tapContinue(), // -> bounty
+            () => g.coach.tapContinue(), // -> burn
+            () => g.burnCard(plan.burn), // -> pick2
+            () {
+              g.selectCards(plan.bountyPlay);
+              g.playSelected();
+            }, // -> wrap
+          ];
+          // Wait after each action for its animation and the next lesson.
+          const gaps = [0.9, 1.0, 1.8, 0.9, 0.9, 1.4, 0];
+          var t = 1.6;
+          for (var i = 0; i < upTo; i++) {
+            after(t, script[i]);
+            t += gaps[i];
+          }
+        },
+      );
     case 'tour_perk':
     case 'tour':
       final t = Tour(seed: 4242);
@@ -91,6 +134,8 @@ Widget sceneFor(String scene, DateTime date) {
         date: date,
         onReady: (g, s) {
           switch (scene) {
+            case 'menu':
+              after(1.2, s.showMenu);
             case 'select':
               after(1.2, () => g.selectCards(g.bestPlay));
             case 'burn':

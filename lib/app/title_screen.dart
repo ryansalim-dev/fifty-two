@@ -9,6 +9,7 @@ import '../art/table.dart';
 import '../engine/cards.dart';
 import '../engine/daily.dart';
 import '../engine/tour.dart';
+import '../engine/tutorial.dart';
 import '../game/fifty_two_game.dart' show GameMode;
 import 'game_screen.dart';
 import 'how_to.dart';
@@ -21,9 +22,12 @@ Deal _dailyIsolate(DateTime d) => dailyDeal(d);
 Future<Deal> loadDaily(DateTime d) => compute(_dailyIsolate, DateTime(d.year, d.month, d.day));
 
 class TitleScreen extends StatefulWidget {
-  const TitleScreen({super.key, this.today, this.showHowTo = false});
+  const TitleScreen({super.key, this.today, this.showHowTo = false, this.showWelcome = false});
   final DateTime? today;
   final bool showHowTo;
+
+  /// First launch: offer the guided first deal.
+  final bool showWelcome;
 
   @override
   State<TitleScreen> createState() => _TitleScreenState();
@@ -34,6 +38,7 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
   late DateTime _today = widget.today ?? DateTime.now();
   late Future<Deal> _daily = loadDaily(_today);
   late bool _howTo = widget.showHowTo;
+  late bool _welcome = widget.showWelcome && !widget.showHowTo;
 
   @override
   void dispose() {
@@ -70,6 +75,15 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
   }
 
   Future<void> _playPractice() async => _open(const GameScreen(mode: GameMode.practice));
+
+  Future<void> _playTutorial() async {
+    Save.instance.markSeenHowTo();
+    setState(() {
+      _welcome = false;
+      _howTo = false;
+    });
+    await _open(GameScreen(mode: GameMode.tutorial, deal: tutorialDeal()));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,9 +135,12 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
                     builder: (context, snap) {
                       final d = snap.data;
                       final best = save.dailyBest(_today);
+                      // Narrow phones drop the rule name once there is a best to show.
+                      final narrow = box.maxWidth < 380 && best != null;
                       final sub = d == null
                           ? 'Shuffling today\'s deck…'
-                          : '${shortDate(_today)} · ${d.rule.title} · par ${d.par}${best != null ? ' · best $best' : ''}';
+                          : [shortDate(_today), if (!narrow) d.rule.title, 'par ${d.par}', if (best != null) 'best $best']
+                              .join(' · ');
                       return PlaqueButton(
                         label: 'DAILY DEAL',
                         sub: sub,
@@ -160,21 +177,38 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
                       ),
                     ),
                   ]),
-                  SizedBox(height: tight ? 8 : 18),
+                  SizedBox(height: tight ? 10 : 18),
                   Text(
                     save.dailyStreak > 1 ? 'Daily streak: ${save.dailyStreak} days' : 'A new deal every day',
                     style: const TextStyle(color: Palette.inkFaint, fontSize: 12, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 10),
+                  // Phones without a home indicator have no bottom inset:
+                  // keep the footer clear of the rail.
+                  SizedBox(height: MediaQuery.paddingOf(context).bottom > 0 ? 10 : 26),
                 ]),
               );
             }),
           ),
           if (_howTo)
-            HowToPlay(onDone: () {
-              Save.instance.markSeenHowTo();
-              setState(() => _howTo = false);
-            }),
+            HowToPlay(
+              onDone: () {
+                Save.instance.markSeenHowTo();
+                setState(() => _howTo = false);
+              },
+              onTutorial: _playTutorial,
+            ),
+          if (_welcome)
+            _Welcome(
+              onGuided: _playTutorial,
+              onRules: () => setState(() {
+                _welcome = false;
+                _howTo = true;
+              }),
+              onSkip: () {
+                Save.instance.markSeenHowTo();
+                setState(() => _welcome = false);
+              },
+            ),
         ]),
       ),
     );
@@ -305,4 +339,58 @@ class _MiniIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// First launch: a short welcome that offers the guided first deal.
+class _Welcome extends StatelessWidget {
+  const _Welcome({required this.onGuided, required this.onRules, required this.onSkip});
+  final VoidCallback onGuided;
+  final VoidCallback onRules;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+        builder: (_, t, c) => ColoredBox(
+          color: Color.fromRGBO(0, 0, 0, 0.7 * t),
+          child: Opacity(opacity: t, child: Transform.translate(offset: Offset(0, 24 * (1 - t)), child: c)),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              child: GlassPanel(
+                width: 340,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(
+                    height: 96,
+                    width: double.infinity,
+                    child: CustomPaint(painter: _EmblemPainter(0.1)),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text('WELCOME TO THE TABLE',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Palette.brass, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 3)),
+                  const SizedBox(height: 12),
+                  const Text('Poker with one deck and no reshuffle.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Palette.ink, fontSize: 20, fontWeight: FontWeight.w900, height: 1.25)),
+                  const SizedBox(height: 10),
+                  const Text(
+                      'The quickest way to learn is to play. A guided first deal shows you the peek, burns and bounties '
+                      'as they come up. It takes about two minutes.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Palette.inkDim, fontSize: 14.5, height: 1.4)),
+                  const SizedBox(height: 18),
+                  PlaqueButton(label: 'PLAY A GUIDED DEAL', height: 54, onTap: onGuided),
+                  const SizedBox(height: 10),
+                  PlaqueButton(label: 'READ THE RULES', height: 46, style: PlaqueStyle.glass, onTap: onRules),
+                  TextButton(onPressed: onSkip, child: const Text('Skip for now', style: TextStyle(color: Palette.inkDim))),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
 }

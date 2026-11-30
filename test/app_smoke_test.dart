@@ -12,14 +12,17 @@ void main() {
     await Save.load();
   });
 
-  for (final scene in ['title', 'howto', 'select', 'burn', 'mid', 'tracker', 'bounty', 'end', 'tour', 'tour_perk', 'burnfx']) {
+  for (final scene in [
+    'title', 'howto', 'welcome', 'menu', 'select', 'burn', 'mid', 'tracker', 'bounty', 'end', 'tour', 'tour_perk', 'burnfx', //
+    'tut_hand', 'tut_pick', 'tut_play', 'tut_peek', 'tut_bounty', 'tut_burn', 'tut_pick2', 'tut_wrap',
+  ]) {
     testWidgets('scene $scene', (tester) async {
       tester.view.physicalSize = const Size(1170, 2532);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       await tester.runAsync(() async {
         await tester.pumpWidget(FiftyTwoApp(args: {'scene': scene, 'date': '2026-11-30'}));
-        for (var i = 0; i < 40; i++) {
+        for (var i = 0; i < (scene.startsWith('tut') ? 120 : 40); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
           await tester.pump(const Duration(milliseconds: 100));
         }

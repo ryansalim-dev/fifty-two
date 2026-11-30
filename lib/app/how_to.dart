@@ -107,8 +107,11 @@ final _pages = <_Page>[
 
 /// Six illustrated pages of rules. Used from the title screen and in game.
 class HowToPlay extends StatefulWidget {
-  const HowToPlay({super.key, required this.onDone});
+  const HowToPlay({super.key, required this.onDone, this.onTutorial});
   final VoidCallback onDone;
+
+  /// Offers the guided first deal on the last page (from the title screen).
+  final VoidCallback? onTutorial;
 
   @override
   State<HowToPlay> createState() => _HowToPlayState();
@@ -154,7 +157,7 @@ class _HowToPlayState extends State<HowToPlay> {
                 ),
               ),
               const SizedBox(height: 10),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Wrap(alignment: WrapAlignment.center, children: [
                 for (var i = 0; i < _pages.length; i++)
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
@@ -173,10 +176,19 @@ class _HowToPlayState extends State<HowToPlay> {
                     ? widget.onDone()
                     : _ctrl.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic),
               ),
-              TextButton(
-                onPressed: widget.onDone,
-                child: const Text('Skip', style: TextStyle(color: Palette.inkDim)),
-              ),
+              Wrap(alignment: WrapAlignment.center, children: [
+                if (widget.onTutorial != null)
+                  TextButton(
+                    onPressed: widget.onTutorial,
+                    child: const Text('Play a guided deal',
+                        style: TextStyle(color: Palette.brass, fontWeight: FontWeight.w700)),
+                  ),
+                if (!last)
+                  TextButton(
+                    onPressed: widget.onDone,
+                    child: const Text('Skip', style: TextStyle(color: Palette.inkDim)),
+                  ),
+              ]),
             ]),
           ),
         ),

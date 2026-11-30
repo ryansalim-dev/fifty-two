@@ -3,16 +3,77 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
-import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle, TextDirection, FontWeight, TextAlign;
+import 'package:flutter/painting.dart'
+    show InlineSpan, PlaceholderAlignment, PlaceholderDimensions, TextPainter, TextSpan, TextStyle, TextDirection, FontWeight, TextAlign;
+import 'package:flutter/widgets.dart' show SizedBox, WidgetSpan;
 
 import '../art/palette.dart';
 import '../art/suits.dart';
 import '../engine/scoring.dart';
 import 'haptics.dart';
 
-TextPainter layoutText(String text, TextStyle style, {double maxWidth = 1000, TextAlign align = TextAlign.left}) =>
-    TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr, textAlign: align)
-      ..layout(maxWidth: maxWidth);
+const _suitChars = {'♠': 0, '♥': 1, '♦': 2, '♣': 3};
+
+/// Laid-out canvas text. Suit symbols (♠ ♥ ♦ ♣) are drawn with the game's
+/// own suit glyphs in the four deck colours instead of the font's, so they
+/// match the cards and never depend on a font having them.
+class Label {
+  Label._(this._tp, this._suits, this._glyph, this._color);
+  final TextPainter _tp;
+  final List<int> _suits;
+  final double _glyph;
+  final Color? _color;
+
+  double get width => _tp.width;
+  double get height => _tp.height;
+
+  void paint(Canvas c, Offset at) {
+    _tp.paint(c, at);
+    if (_suits.isEmpty) return;
+    final boxes = _tp.inlinePlaceholderBoxes ?? const [];
+    for (var i = 0; i < boxes.length && i < _suits.length; i++) {
+      final b = boxes[i];
+      final su = _suits[i];
+      SuitGlyphs.draw(c, su, at + Offset((b.left + b.right) / 2, (b.top + b.bottom) / 2), _glyph,
+          _color ?? Palette.suitsOnDark[su],
+          facet: false);
+    }
+  }
+}
+
+Label layoutText(String text, TextStyle style,
+    {double maxWidth = 1000, TextAlign align = TextAlign.left, Color? suitColor}) {
+  final suits = <int>[];
+  final spans = <InlineSpan>[];
+  final buf = StringBuffer();
+  final fs = style.fontSize ?? 14;
+  for (final ch in text.split('')) {
+    final su = _suitChars[ch];
+    if (su == null) {
+      buf.write(ch);
+      continue;
+    }
+    if (buf.isNotEmpty) {
+      spans.add(TextSpan(text: buf.toString()));
+      buf.clear();
+    }
+    suits.add(su);
+    spans.add(const WidgetSpan(child: SizedBox.shrink(), alignment: PlaceholderAlignment.middle));
+  }
+  if (buf.isNotEmpty) spans.add(TextSpan(text: buf.toString()));
+  final tp = TextPainter(
+      text: suits.isEmpty ? TextSpan(text: text, style: style) : TextSpan(style: style, children: spans),
+      textDirection: TextDirection.ltr,
+      textAlign: align);
+  if (suits.isNotEmpty) {
+    tp.setPlaceholderDimensions([
+      for (final _ in suits)
+        PlaceholderDimensions(size: Size(fs * 0.92, fs * 0.9), alignment: PlaceholderAlignment.middle),
+    ]);
+  }
+  tp.layout(maxWidth: maxWidth);
+  return Label._(tp, suits, fs * 0.4, suitColor);
+}
 
 enum ButtonStyle52 { primary, secondary, ember }
 

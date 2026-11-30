@@ -32,6 +32,9 @@ class CardComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   /// 0..1: a warm glow, e.g. a card that fits an open bounty, or a drop target.
   double glow = 0;
 
+  /// 0..1: darkens the card (it stays opaque), e.g. cards a lesson skips.
+  double shade = 0;
+
   /// 0..1: the card scorches and curls away (a burn).
   double char = 0;
   double tilt = 0;
@@ -116,6 +119,10 @@ class CardComponent extends PositionComponent with TapCallbacks, DragCallbacks {
             ..color = const Color(0xFFFF9A3C)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
       canvas.restore();
+    }
+    if (shade > 0) {
+      canvas.drawRRect(RRect.fromRectAndRadius(rect, Radius.circular(size.x * 0.09)),
+          Paint()..color = Color.fromRGBO(6, 16, 19, 0.6 * shade));
     }
     if (selected) {
       canvas.drawRRect(

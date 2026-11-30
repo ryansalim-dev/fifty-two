@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../art/palette.dart';
 import '../art/table.dart';
 import '../game/haptics.dart';
+import '../game/sound.dart';
 
 enum PlaqueStyle { brass, glass, ember }
 
@@ -47,6 +48,7 @@ class _PlaqueButtonState extends State<PlaqueButton> {
           ? (_) {
               setState(() => _down = true);
               Haptics.tap();
+              Sound.button();
             }
           : null,
       onTapCancel: () => setState(() => _down = false),

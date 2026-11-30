@@ -4,7 +4,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/painting.dart' show TextStyle, FontWeight, TextAlign, TextPainter;
+import 'package:flutter/painting.dart' show TextStyle, FontWeight, TextAlign;
 
 import '../art/card_art.dart';
 import '../art/palette.dart';
@@ -18,19 +18,25 @@ import '../engine/perks.dart';
 import '../engine/planner.dart';
 import '../engine/rng.dart';
 import '../engine/scoring.dart';
+import '../engine/tutorial.dart';
 import 'card_component.dart';
+import 'coach.dart';
 import 'fx.dart';
 import 'haptics.dart';
+import 'sound.dart';
 import 'ui.dart';
 
 enum SortMode { dealt, rank, suit }
 
-enum GameMode { daily, tour, practice }
+enum GameMode { daily, tour, practice, tutorial }
+
+/// Steps of the guided first deal.
+enum _T { hand, pick1, play1, peek, bounty, burn, pick2, play2, wrap, done }
 
 /// The table, laid out on a fixed 390 x 844 canvas (an iPhone in points) and
 /// letterboxed on other sizes.
 class FiftyTwoGame extends FlameGame {
-  FiftyTwoGame({required this.deal, required this.mode, this.onFinished, this.onMenu, this.onHelp})
+  FiftyTwoGame({required this.deal, required this.mode, this.onFinished, this.onMenu, this.onHelp, this.onTutorialDone})
       : super(camera: CameraComponent.withFixedResolution(width: 390, height: 844));
 
   Deal deal;
@@ -41,6 +47,9 @@ class FiftyTwoGame extends FlameGame {
   final void Function(FiftyTwoGame game)? onFinished;
   final void Function()? onMenu;
   final void Function()? onHelp;
+
+  /// Called when the guided first deal hands over to free play.
+  final void Function()? onTutorialDone;
 
   static const double w = 390;
   static const double h = 844;
@@ -72,6 +81,11 @@ class FiftyTwoGame extends FlameGame {
   late Button _burnButton;
   late RuleCardComponent _ruleCard;
   late final Sparks sparks = Sparks()..priority = 920;
+  late final Coach coach = Coach(Vector2(w, h));
+
+  // The guided first deal (GameMode.tutorial).
+  TutorialPlan? _plan;
+  _T _step = _T.done;
 
   @override
   Color backgroundColor() => Palette.feltDeep;
@@ -113,7 +127,7 @@ class FiftyTwoGame extends FlameGame {
         style: ButtonStyle52.ember,
         icon: (c, at, on) => Icons52.flame(c, at, 18, lit: on, flicker: _clock));
     _playButton = Button('PLAY 5', position: Vector2(210, 730), size: Vector2(w - 226, 52), onPressed: _play);
-    world.addAll([_sortButton, _burnButton, _playButton, sparks]);
+    world.addAll([_sortButton, _burnButton, _playButton, sparks, coach]);
   }
 
   void _startDeal(Deal d) {
@@ -126,9 +140,16 @@ class FiftyTwoGame extends FlameGame {
     _selected.clear();
     _shownScore = 0;
     state = GameState(seed: d.seed, rule: d.rule, loadout: d.loadout);
+    _plan = mode == GameMode.tutorial ? TutorialPlan.forSeed(d.seed, d.rule) : null;
+    _step = _plan == null ? _T.done : _T.hand;
+    coach.hide();
     _sync(initial: true);
     Haptics.light();
+    if (_plan != null) _after(1.1, _coachShow);
   }
+
+  void _after(double s, void Function() f) =>
+      world.add(TimerComponent(period: s, removeOnFinish: true, onTick: f));
 
   void restart() => _startDeal(deal);
 
@@ -164,7 +185,11 @@ class FiftyTwoGame extends FlameGame {
       c.selected = _selected.contains(c.card);
     }
     _refreshButtons();
+    _coachSelection();
   }
+
+  /// Play the selected cards (scripted scenes).
+  void playSelected() => _play();
 
   /// The best play of the current hand with no burn, by the hint planner.
   List<CardId> get bestPlay {
@@ -214,6 +239,17 @@ class FiftyTwoGame extends FlameGame {
       camera.viewfinder.position = Vector2.zero();
     }
     _burnButton.icon = (c, at, on) => Icons52.flame(c, at, 18, lit: on, flicker: _clock);
+    if (_plan != null) {
+      final want = _coachCards;
+      final g = 0.55 + 0.45 * math.sin(_clock * 5);
+      for (final id in state.hand) {
+        final c = _cards[id];
+        if (c == null) continue;
+        c.glow = want.contains(id) && !c.selected ? g : 0;
+        // Fade the cards the lesson doesn't use, so the glowing ones stand out.
+        c.shade = want.isEmpty || want.contains(id) ? 0 : 1;
+      }
+    }
   }
 
   // ------------------------------------------------------------- layout
@@ -268,6 +304,7 @@ class FiftyTwoGame extends FlameGame {
         _cards[id] = c;
         world.add(c);
         c.flipUp();
+        _after(dealDelay + dealt * 0.06 + 0.01, Sound.deal);
         c.resizeTo(handCard.clone(), delay: dealDelay + dealt * 0.06);
         c.moveTo(slot, delay: dealDelay + dealt * 0.06, duration: 0.38);
         dealt++;
@@ -311,8 +348,9 @@ class FiftyTwoGame extends FlameGame {
 
   void _refreshButtons() {
     final n = state.playCount;
+    final gate = _step == _T.done || _step == _T.play1 || _step == _T.play2;
     _playButton
-      ..enabled = !_busy && _fullPick
+      ..enabled = !_busy && _fullPick && gate
       ..pulse = _fullPick
       ..label = state.isOver ? 'DECK DONE' : (_selected.length == n ? 'PLAY $n' : 'PICK ${n - _selected.length} MORE');
     _sortButton.label = switch (sort) {
@@ -322,7 +360,7 @@ class FiftyTwoGame extends FlameGame {
     };
     final canBurn = state.canBurn;
     _burnButton
-      ..enabled = !_busy && canBurn && _selected.length == 1
+      ..enabled = !_busy && canBurn && _selected.length == 1 && _burnAllowed(_selected.first)
       ..label = !canBurn
           ? (state.burnsLeft == 0 ? 'NO BURNS' : 'BURNED')
           : (_selected.length == 1 ? 'BURN ${state.burnsLeft}' : 'BURN');
@@ -337,6 +375,10 @@ class FiftyTwoGame extends FlameGame {
 
   void _toggle(CardComponent c) {
     if (_busy) return;
+    if (!_cardAllowed(c.card)) {
+      Haptics.light();
+      return;
+    }
     if (_selected.contains(c.card)) {
       _selected.remove(c.card);
       c.selected = false;
@@ -345,10 +387,13 @@ class FiftyTwoGame extends FlameGame {
       c.selected = true;
     }
     Haptics.tap();
+    Sound.tap();
     _refreshButtons();
+    _coachSelection();
   }
 
   void _cycleSort() {
+    Sound.button();
     sort = SortMode.values[(sort.index + 1) % SortMode.values.length];
     final hand = _displayHand;
     for (var i = 0; i < hand.length; i++) {
@@ -366,21 +411,28 @@ class FiftyTwoGame extends FlameGame {
 
   void _dragBegin(CardComponent c) {
     if (!state.canBurn) _say(state.burnsLeft == 0 ? 'No burns left this deck' : 'One burn per hand');
+    if (state.canBurn && !_burnAllowed(c.card)) _say('Not yet: follow the guide for now');
     Haptics.tap();
   }
 
   void _dragMove(CardComponent c) {
-    final over = state.canBurn && !_busy && _trayRect.inflate(10).contains(Offset(c.position.x, c.position.y));
+    final over = state.canBurn &&
+        !_busy &&
+        _burnAllowed(c.card) &&
+        _trayRect.inflate(10).contains(Offset(c.position.x, c.position.y));
     if (over != _dragOverTray) {
       _dragOverTray = over;
-      if (over) Haptics.tap();
+      if (over) {
+        Haptics.tap();
+        Sound.tap();
+      }
     }
   }
 
   void _drop(CardComponent c) {
     final over = _dragOverTray;
     _dragOverTray = false;
-    if (over && state.canBurn && !_busy) {
+    if (over && state.canBurn && !_busy && _burnAllowed(c.card)) {
       _burn(c.card);
     } else {
       c.snapHome();
@@ -388,7 +440,7 @@ class FiftyTwoGame extends FlameGame {
   }
 
   void _burnSelected() {
-    if (_selected.length == 1 && state.canBurn && !_busy) _burn(_selected.first);
+    if (_selected.length == 1 && state.canBurn && !_busy && _burnAllowed(_selected.first)) _burn(_selected.first);
   }
 
   void _burn(CardId card) {
@@ -409,6 +461,7 @@ class FiftyTwoGame extends FlameGame {
           period: 0.2,
           removeOnFinish: true,
           onTick: () {
+            Sound.burn();
             sparks.flare(Rect.fromCenter(center: Offset(at.x, at.y), width: _peekCard.x + 10, height: _peekCard.y));
             sparks.burst(at, count: 18, colors: const [Color(0xFFFFD66B), Color(0xFFF2762E)], speed: 140, gravity: -30);
             world.add(BurnAway(comp));
@@ -421,6 +474,11 @@ class FiftyTwoGame extends FlameGame {
     Haptics.medium();
     _say(costs ? 'Burned ${cardLabel(card)}: the last hand is now short' : 'Burned ${cardLabel(card)}, took ${cardLabel(top)}');
     _sync();
+    if (_step == _T.burn) {
+      coach.hide();
+      _step = _T.pick2;
+      _after(0.9, _coachShow);
+    }
   }
 
   void _play() {
@@ -433,6 +491,8 @@ class FiftyTwoGame extends FlameGame {
     final slot = state.turn;
     final result = state.play(cards);
     final big = result.cat.index >= HandCat.fullHouse.index;
+    Sound.cardsDown();
+    if (_step == _T.play1 || _step == _T.play2) coach.hide();
 
     // The hand flies to the middle of the table, holds for a beat with its
     // call-out, then gathers into its history slot.
@@ -464,6 +524,8 @@ class FiftyTwoGame extends FlameGame {
           final color = _catColor(result.cat);
           world.add(HandBanner(result.cat.label, result.base, Vector2(w / 2, stageY - 66),
               tint: result.cat == HandCat.high ? Palette.inkDim : color, big: big));
+          if (result.base > 0) Sound.chips(result.base);
+          if (big) Sound.bigHand();
           if (result.base > 0) {
             sparks.burst(Vector2(w / 2, stageY), count: big ? 70 : 26, speed: big ? 300 : 180, colors: [color, Palette.brass]);
           }
@@ -477,10 +539,11 @@ class FiftyTwoGame extends FlameGame {
                 removeOnFinish: true,
                 onTick: () {
                   _bountyFlash[bi] = 1.2;
+                  Sound.bounty();
                   sparks.burst(chip, count: 40, speed: 220, colors: const [Color(0xFFF0C24B), Color(0xFFFFF3C4), Color(0xFF6FD3A8)]);
                   world.add(Ring(chip, maxR: 60, stroke: 4));
                   world.add(FloatText('BOUNTY +${state.bounties[bi].reward}', chip + Vector2(0, -20),
-                      color: Palette.bounty, fontSize: 18));
+                      color: Palette.bounty, fontSize: 18, boundsWidth: w));
                   Haptics.heavy();
                 }));
           }
@@ -498,6 +561,13 @@ class FiftyTwoGame extends FlameGame {
       onTick: () {
         _busy = false;
         _refreshButtons();
+        if (_step == _T.play1) {
+          _step = _T.peek;
+          _coachShow();
+        } else if (_step == _T.play2) {
+          _step = _T.wrap;
+          _after(0.6 + 0.3 * result.hits.length, _coachShow);
+        }
         if (state.isOver) {
           if (state.total >= deal.par) sparks.confetti(w);
           onFinished?.call(this);
@@ -512,6 +582,169 @@ class FiftyTwoGame extends FlameGame {
     final b = state.bounties;
     _say([for (var i = 0; i < b.length; i++) '${b[i].title} +${b[i].reward}'].join('  ·  '), seconds: 4);
     Haptics.tap();
+  }
+
+  // ------------------------------------------------------------- guided deal
+
+  bool get tutorialActive => _step != _T.done;
+
+  /// The guided deal's plan (scripted scenes).
+  TutorialPlan? get tutorialPlan => _plan;
+
+  bool _cardAllowed(CardId c) => switch (_step) {
+        _T.done => true,
+        _T.pick1 || _T.play1 => _plan!.firstPlay.contains(c),
+        _T.pick2 || _T.play2 => _plan!.bountyPlay.contains(c),
+        _T.burn => c == _plan!.burn,
+        _ => false,
+      };
+
+  bool _burnAllowed(CardId c) => _step == _T.done || (_step == _T.burn && c == _plan!.burn);
+
+  /// Glowing cards: the ones the current step asks for.
+  Set<CardId> get _coachCards => switch (_step) {
+        _T.pick1 => _plan!.firstPlay.toSet(),
+        _T.pick2 => _plan!.bountyPlay.toSet(),
+        _T.burn => {_plan!.burn},
+        _ => const {},
+      };
+
+  void _coachSelection() {
+    if (_plan == null) return;
+    final want = switch (_step) {
+      _T.pick1 || _T.play1 => _plan!.firstPlay,
+      _T.pick2 || _T.play2 => _plan!.bountyPlay,
+      _ => null,
+    };
+    if (want == null) return;
+    final full = _selected.length == want.length && want.every(_selected.contains);
+    final next = switch (_step) {
+      _T.pick1 when full => _T.play1,
+      _T.play1 when !full => _T.pick1,
+      _T.pick2 when full => _T.play2,
+      _T.play2 when !full => _T.pick2,
+      _ => _step,
+    };
+    if (next != _step) {
+      _step = next;
+      _refreshButtons();
+      _coachShow();
+    }
+  }
+
+  Rect _cardRect(CardId id) {
+    final c = _cards[id];
+    if (c == null) return Rect.zero;
+    return Rect.fromCenter(center: Offset(c.position.x, c.position.y), width: c.size.x + 10, height: c.size.y + 10);
+  }
+
+  static const Rect _handArea = Rect.fromLTWH(10, 548, w - 20, 130);
+
+  Rect _buttonRect(Button b) => Rect.fromLTWH(b.position.x, b.position.y, b.size.x, b.size.y).inflate(6);
+
+  void _coachShow() {
+    final plan = _plan;
+    if (plan == null) return;
+    final b = plan.bounties.isEmpty ? null : state.bounties[plan.bounties.first];
+    final extra = plan.bounties.length > 1 ? ' It pays ${plan.bounties.length} bounties at once.' : '';
+    switch (_step) {
+      case _T.hand:
+        coach.show(
+          title: 'Your first deal',
+          body: 'You hold 7 cards. Each turn you play 5 of them as a poker hand, keep 2, and draw back up to 7. '
+              'Ten hands use the whole deck: no reshuffle.',
+          bubbleY: 330,
+          spots: () => [_handArea],
+          onContinue: () {
+            _step = _T.pick1;
+            _coachShow();
+          },
+        );
+      case _T.pick1:
+        coach.show(
+          title: 'Pick a hand',
+          body: 'Tap the 5 glowing cards. Together they make ${_a(plan.firstCat.label)}.',
+          bubbleY: 400,
+          spots: () => [_handArea],
+        );
+      case _T.play1:
+        coach.show(
+          title: 'Play it',
+          body: 'Tap PLAY. The 2 cards you don\'t play stay in your hand for later.',
+          bubbleY: 410,
+          spots: () => [_buttonRect(_playButton)],
+        );
+      case _T.peek:
+        coach.show(
+          title: 'The peek',
+          body: 'These are the next ${state.peekCount} cards in the deck, in order. Whenever you draw, you get exactly these, '
+              'so you can plan ahead.',
+          bubbleY: 318,
+          spots: () => [_trayRect.inflate(4)],
+          onContinue: () {
+            _step = _T.bounty;
+            _coachShow();
+          },
+        );
+      case _T.bounty:
+        coach.show(
+          title: 'Bounties',
+          body: 'Each deal has ${state.bounties.length} bounties. Each pays once, on top of the hand. '
+              '${b == null ? '' : '${b.title} is worth +${b.reward}, and the ${cardLabel(plan.takes)} on top of the peek could get you there.'}',
+          bubbleY: 372,
+          spots: () => [const Rect.fromLTWH(16, bountyY, w - 32, 50).inflate(4), _cardRect(plan.takes)],
+          onContinue: () {
+            _step = _T.burn;
+            _refreshButtons();
+            _coachShow();
+          },
+        );
+      case _T.burn:
+        coach.show(
+          title: 'Burn a card',
+          body: 'Drag the ${cardLabel(plan.burn)} onto the peek, or tap it and then BURN. It leaves the game and the '
+              '${cardLabel(plan.takes)} takes its place. One burn per hand, 3 per deck.',
+          bubbleY: 372,
+          spots: () => [_handArea, _trayRect.inflate(4), _buttonRect(_burnButton)],
+        );
+      case _T.pick2:
+        coach.show(
+          title: 'Go for the bounty',
+          body: 'Now tap the 5 glowing cards: ${_a(plan.bountyCat.label)}.$extra',
+          bubbleY: 400,
+          spots: () => [_handArea],
+        );
+      case _T.play2:
+        coach.show(
+          title: 'Collect it',
+          body: 'Tap PLAY to score the hand and the bounty.',
+          bubbleY: 410,
+          spots: () => [_buttonRect(_playButton)],
+        );
+      case _T.wrap:
+        coach.show(
+          title: 'Beat par',
+          body: 'Par is what our bot scores on this exact deal: ${deal.par}. You have ${state.burnsLeft} burns left: '
+              '${state.burnsUsed < freeBurns ? 'the next one is free, ' : ''}'
+              'but a third burn makes your last hand 4 cards. The rest of the deal is yours.',
+          bubbleY: 182,
+          spots: () => [const Rect.fromLTWH(12, 86, w - 24, 80)],
+          continueLabel: 'TAP TO PLAY ON',
+          onContinue: () {
+            _step = _T.done;
+            coach.hide();
+            _refreshButtons();
+            onTutorialDone?.call();
+          },
+        );
+      case _T.done:
+        coach.hide();
+    }
+  }
+
+  static String _a(String label) {
+    final l = label.toLowerCase();
+    return '${'aeiou'.contains(l[0]) ? 'an' : 'a'} $l';
   }
 
   // ------------------------------------------------------------- painting
@@ -748,7 +981,7 @@ class FiftyTwoGame extends FlameGame {
       reward.paint(c, Offset(r.right - 8 - reward.width, r.top + 10));
       // One line: shrink the label until it fits the chip.
       var fs = 10.0;
-      late TextPainter t;
+      late Label t;
       while (true) {
         t = layoutText(b[i].short,
             TextStyle(
@@ -912,15 +1145,15 @@ class FiftyTwoGame extends FlameGame {
     // 4 suits x 13 ranks. Bright: still to come. Ringed: in your hand. Dim: gone.
     final inDeck = state.remaining.toSet();
     final inHand = state.hand.toSet();
-    const x0 = 34.0, y0 = 28.0;
+    const x0 = 34.0, y0 = 27.0;
     final cw = (s.x - x0 - 12) / 13;
-    const ch = 18.0;
+    const ch = 17.0;
     for (var r = 2; r <= 14; r++) {
       final t = layoutText(rankLabel(r), const TextStyle(color: Palette.inkFaint, fontSize: 9, fontWeight: FontWeight.w800));
       t.paint(c, Offset(x0 + (r - 2) * cw + (cw - t.width) / 2, y0 - 2));
     }
     for (var su = 0; su < 4; su++) {
-      final y = y0 + 12 + su * (ch + 2);
+      final y = y0 + 11 + su * (ch + 1.5);
       SuitGlyphs.draw(c, su, Offset(22, y + ch / 2), 6.5, Palette.suitsOnDark[su], facet: false);
       for (var r = 2; r <= 14; r++) {
         final id = cardOf(r, su);
@@ -1034,3 +1267,4 @@ class _Tap extends PositionComponent with TapCallbacks {
   @override
   void onTapUp(TapUpEvent event) => onTap();
 }
+
