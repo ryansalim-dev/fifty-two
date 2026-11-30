@@ -16,12 +16,17 @@ You hold 7 cards and can see the next 3 in the deck. Each turn you play 5 of you
 |---|---|---|
 | ![](docs/screenshots/07_end.jpg) | ![](docs/screenshots/08_tour_perk.jpg) | ![](docs/screenshots/09_tour.jpg) |
 
+| Welcome | Guided deal: burn | Pause: sound, music, haptics |
+|---|---|---|
+| ![](docs/screenshots/10_welcome.jpg) | ![](docs/screenshots/11_guided_burn.jpg) | ![](docs/screenshots/12_pause.jpg) |
+
 ![All 52 faces and the back](docs/screenshots/sheet.png)
 
-Screenshots come from a throwaway, headless iPhone 17 Pro simulator (created, booted, shot with `xcrun simctl io`, then deleted).
+Screenshots come from throwaway, headless simulators (created, booted, shot with `tool/sim_shots.sh`, then deleted): iPhone 17 Pro and iPhone 18 Pro Max. Layout is also checked on an iPhone SE (3rd generation); `docs/qa/` has before/after shots of the fixes.
 
 ## Rules
 
+- **First deal**: on first launch a welcome card offers a guided deal (also at the end of How to play). It is a fixed deal (seed 1296, `lib/engine/tutorial.dart`) with coach marks: play a three of a kind, meet the peek and the bounties, burn the 10♦ to pull in the A♥, then play a heart flush that pays two bounties, and play the rest freely. Cards and buttons outside the current lesson are locked until it hands over.
 - **Core loop**: hold 7, play 5, keep 2, refill, 10 hands per deck. The next 3 cards are face up (the peek) and are exactly the next ones drawn.
 - **Burn**: once per hand, burn one held card and the top peek card takes its place. Drag a card onto the peek, or pick 1 card and tap BURN. 3 burns per deck. The first two only eat the 2 leftover cards at the end of the deck, so they are free. A third burn makes your last hand 4 cards, and 4 cards score rank hands only (pair, two pair, trips, quads: no straight or flush).
 - **Bounties**: every deal shows 3 bounties picked by the seed, each of a different kind, each paying once on top of the hand:
@@ -56,9 +61,17 @@ Screenshots come from a throwaway, headless iPhone 17 Pro simulator (created, bo
 
 The table is a teal felt card room under a hanging lantern, framed by a walnut rail with a brass inlay. Cards deal from the deck with a flip, played hands fly to the middle of the table with a call-out and sparks before tucking into the history row, burns scorch the card with an ember flare, bounties pay out with a ring burst and a floating reward, big hands shake the table, and a deal beaten rains confetti. The score counts up. Taps, plays, burns and payouts have haptics on iOS (toggle in the pause menu).
 
+## Sound
+
+Every sound is synthesized by `tool/make_sounds.py` (Python standard library only: sine partials, filtered noise, envelopes; no samples) into `assets/audio/`: card deals and taps, a slap of cards on felt, chip clinks sized to the points, a bell arpeggio for bounties, a flame whoosh for burns, a flourish for full house and up, win and short-of-par stingers, and a 27-second ambient loop (an original chord progression on soft keys, pad and bass, with its reverb tail wrapped to the start so it loops cleanly). The pause menu has Sound, Music and Haptics toggles. On iOS the audio session is "ambient": it mixes with the player's own music and respects the silent switch.
+
+```sh
+python3 tool/make_sounds.py   # rewrites assets/audio/*.wav
+```
+
 ## Art
 
-Every asset is drawn in code; there are no image files. See `lib/art/`.
+Every visual is drawn in code; there are no image files. See `lib/art/`. Canvas text draws ♠ ♥ ♦ ♣ with the game's own suit glyphs in the deck colours, so they never depend on a font.
 
 - `suits.dart`: original suit glyphs built from simple geometry, each with a thin "facet" cut line.
 - `card_art.dart`: card faces (paper stock, clipped inner frame, pip layouts) and court emblems instead of portraits: **J** a lantern, **Q** a crescent, **K** a sun. Aces sit in an orbit ring. The back is a woven brass lattice around a "52" medallion. Pictures are cached per card, so drawing is cheap at any size.
@@ -88,9 +101,13 @@ lib/
 test/engine_test.dart        scoring parity with sim.py (4,020 hands), RNG, loop, burn, short hand,
                              bounties, par bot, tour
 test/app_smoke_test.dart     every screenshot scene builds and animates without errors
+test/tutorial_test.dart      the guided deal's burn reaches a bounty
 tool/parity.dart             VM vs JS digest of deals, bounties, tours and pars
 tool/bands.dart              par distribution per rule card (daily par bands)
 tool/tour_sim.dart           how far the bot gets through tours (tour par tuning)
+tool/tutorial_seed.dart      finds deals that fit the guided first deal
+tool/make_sounds.py          synthesizes every sound and the music
+tool/sim_shots.sh            screenshots scenes on a simulator
 ```
 
 ## Running
@@ -102,7 +119,7 @@ flutter run                        # pick a device
 flutter build web --no-web-resources-cdn
 ```
 
-Web builds take query parameters for testing: `?date=2026-11-29` for that day's daily, `?seed=123&rule=pairs` for a practice deal, `?sheet=1` for the art sheet, and `?scene=title|howto|select|burn|burnfx|mid|tracker|bounty|end|tour|tour_perk` for the scripted screenshot scenes. On iOS the same scenes are baked in with `--dart-define=SCENE=bounty --dart-define=DATE=2026-11-30`.
+Web builds take query parameters for testing: `?date=2026-11-29` for that day's daily, `?seed=123&rule=pairs` for a practice deal, `?sheet=1` for the art sheet, and `?scene=title|howto|welcome|menu|select|burn|burnfx|mid|tracker|bounty|end|tour|tour_perk` (plus the guided deal's `tut_hand|tut_pick|tut_play|tut_peek|tut_bounty|tut_burn|tut_pick2|tut_wrap`) for the scripted screenshot scenes. On iOS, `tool/sim_shots.sh <sim> <out-dir> <scene>...` shoots scenes from one debug build: it writes the scene into a `launch.txt` in the app's tmp folder before each launch (`--dart-define=SCENE=...` still works too). Use a throwaway simulator.
 
 Web and native must agree on deals. After touching `engine/`, check:
 
