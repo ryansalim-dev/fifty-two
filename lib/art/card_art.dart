@@ -7,6 +7,7 @@ import '../engine/cards.dart';
 import '../engine/progress.dart';
 import 'palette.dart';
 import 'suits.dart';
+import 'table.dart' show Emblem;
 import 'themes.dart';
 
 /// Procedural card art. Everything is drawn in a 100 x 140 design box and
@@ -321,7 +322,7 @@ abstract final class CardArt {
     c.drawRRect(_outline.deflate(5), rim);
     c.drawRRect(_outline.deflate(8), rim..strokeWidth = 0.6);
 
-    // Medallion: a square turned 45 degrees around a ring, "52" inside.
+    // Medallion: a square turned 45 degrees around a ring, a flame pip inside.
     const ctr = Offset(50, 70);
     final med = Path()
       ..moveTo(50, 36)
@@ -348,13 +349,7 @@ abstract final class CardArt {
       final a = -math.pi / 2 + s * math.pi / 2;
       SuitGlyphs.draw(c, s, ctr + Offset(math.cos(a), math.sin(a)) * 27, 3.2, trim, facet: false);
     }
-    final tp = TextPainter(
-      text: TextSpan(
-        text: '52',
-        style: TextStyle(color: trim, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(c, ctr - Offset(tp.width / 2, tp.height / 2));
+    c.drawPath(Emblem.tear(ctr, 11, 14), Paint()..color = trim);
+    c.drawPath(Emblem.tear(ctr + const Offset(0, 5), 4.6, 7), Paint()..color = look.deep);
   }
 }

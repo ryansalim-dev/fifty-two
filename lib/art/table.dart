@@ -1,8 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle, TextDirection, FontWeight;
-
 import '../engine/progress.dart';
 import 'palette.dart';
 import 'suits.dart';
@@ -179,51 +177,123 @@ abstract final class Icons52 {
   }
 }
 
-/// The Undealt medallion: a sun with a crescent bite, "52" at its heart.
-/// Echoes the K (sun), Q (crescent) and the card back.
+/// The Undealt mark: the Ember Card from the app icon. A tilted paper card
+/// with a burnt, glowing bottom edge, a flame pip and spade + heart corner
+/// pips. Geometry follows assets/branding/undealt_icon.svg (card units are
+/// that file's pixels; the card is 646 tall).
 abstract final class Emblem {
+  static const _edge = <Offset>[
+    Offset(260, 250), Offset(232, 268), Offset(196, 252), Offset(160, 276), Offset(118, 258),
+    Offset(80, 282), Offset(40, 262), Offset(0, 286), Offset(-42, 264), Offset(-84, 284),
+    Offset(-122, 260), Offset(-162, 280), Offset(-200, 256), Offset(-236, 272), Offset(-260, 254),
+  ];
+
+  static final Path _card = () {
+    final p = Path()
+      ..moveTo(-204, -360)
+      ..lineTo(204, -360)
+      ..quadraticBezierTo(260, -360, 260, -304);
+    for (final o in _edge) {
+      p.lineTo(o.dx, o.dy);
+    }
+    return p
+      ..lineTo(-260, -304)
+      ..quadraticBezierTo(-260, -360, -204, -360)
+      ..close();
+  }();
+
+  static final Path _edgeLine = () {
+    final p = Path()..moveTo(_edge.first.dx, _edge.first.dy);
+    for (final o in _edge.skip(1)) {
+      p.lineTo(o.dx, o.dy);
+    }
+    return p;
+  }();
+
+  /// The flame teardrop, centred at [c] with half-width [sx] and half-height [sy].
+  static Path tear(Offset c, double sx, double sy) {
+    Offset q(double x, double y) => Offset(c.dx + x * sx, c.dy + y * sy);
+    final a = q(0, -1);
+    final p = Path()..moveTo(a.dx, a.dy);
+    void cub(Offset b, Offset d, Offset e) => p.cubicTo(b.dx, b.dy, d.dx, d.dy, e.dx, e.dy);
+    cub(q(0.35, -0.45), q(0.66, -0.05), q(0.62, 0.38));
+    cub(q(0.58, 0.78), q(0.30, 1), q(0, 1));
+    cub(q(-0.30, 1), q(-0.58, 0.78), q(-0.62, 0.38));
+    cub(q(-0.66, -0.05), q(-0.35, -0.45), q(0, -1));
+    return p..close();
+  }
+
+  /// Draw the mark centred at [ctr]; the card is about 2.6 * [r] tall.
+  /// [spin] drives a slow sway and the drifting sparks, [glow] the halo.
   static void draw(Canvas c, Offset ctr, double r, {double spin = 0, double glow = 1}) {
     c.drawCircle(
         ctr,
-        r * 1.5,
+        r * 1.7,
         Paint()
-          ..shader = Gradient.radial(ctr, r * 1.5,
-              [Palette.lantern.withValues(alpha: 0.35 * glow), Palette.lantern.withValues(alpha: 0)]));
-    final ray = Paint()
-      ..color = Palette.brass
-      ..strokeWidth = r * 0.07
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < 16; i++) {
-      final a = spin + i * math.pi / 8;
-      final d = Offset(math.cos(a), math.sin(a));
-      c.drawLine(ctr + d * r * 1.02, ctr + d * r * (i.isEven ? 1.32 : 1.18), ray);
-    }
-    c.drawCircle(
-        ctr, r, Paint()..shader = Gradient.radial(ctr - Offset(r * 0.3, r * 0.3), r * 1.4, const [Palette.backMid, Palette.backDeep]));
-    final rim = Paint()
+          ..shader = Gradient.radial(ctr, r * 1.7, [
+            Palette.ember.withValues(alpha: 0.42 * glow),
+            Palette.emberDeep.withValues(alpha: 0.12 * glow),
+            Palette.emberDeep.withValues(alpha: 0),
+          ], const [0, 0.5, 1]));
+    final k = r / 250;
+    c.save();
+    c.translate(ctr.dx, ctr.dy);
+    c.rotate((-6 + 1.2 * math.sin(spin * 3)) * math.pi / 180);
+    c.scale(k);
+    c.translate(0, 37);
+
+    c.drawPath(_card.shift(const Offset(0, 26)),
+        Paint()
+          ..color = const Color(0x80000000)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 * k));
+    c.drawPath(
+        _card,
+        Paint()
+          ..shader = Gradient.linear(const Offset(0, -360), const Offset(0, 286),
+              const [Color(0xFFFFF9EE), Color(0xFFF3E9D6), Color(0xFFE2C9A4)], const [0, 0.7, 1]));
+    c.save();
+    c.clipPath(_card);
+    c.drawRect(
+        const Rect.fromLTWH(-270, 130, 540, 170),
+        Paint()
+          ..shader = Gradient.linear(
+              const Offset(0, 130), const Offset(0, 300), const [Color(0x00C98A52), Color(0xE67A3E1C)]));
+    c.restore();
+    final edge = Paint()
       ..style = PaintingStyle.stroke
-      ..color = Palette.brass
-      ..strokeWidth = r * 0.06;
-    c.drawCircle(ctr, r, rim);
-    c.drawCircle(ctr, r * 0.86, rim..strokeWidth = r * 0.02);
-    // Crescent: a thin bright sliver along the upper left.
-    final moon = Path.combine(
-      PathOperation.difference,
-      Path()..addOval(Rect.fromCircle(center: ctr, radius: r * 0.8)),
-      Path()..addOval(Rect.fromCircle(center: ctr + Offset(r * 0.14, r * 0.1), radius: r * 0.76)),
-    );
-    c.drawPath(moon, Paint()..color = Palette.brass.withValues(alpha: 0.85));
-    for (var s = 0; s < 4; s++) {
-      final a = -math.pi / 2 + s * math.pi / 2 + math.pi / 4;
-      SuitGlyphs.draw(c, s, ctr + Offset(math.cos(a), math.sin(a)) * r * 0.62, r * 0.09, Palette.brass, facet: false);
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    c.drawPath(_edgeLine, edge..color = Palette.ember..strokeWidth = 9);
+    c.drawPath(_edgeLine, edge..color = Palette.emberHot.withValues(alpha: 0.9)..strokeWidth = 3);
+
+    // Flame pip: a soft halo, the flame, then its bright core.
+    c.drawPath(
+        tear(const Offset(0, -30), 210, 270),
+        Paint()
+          ..color = Palette.ember.withValues(alpha: 0.45 * glow.clamp(0, 1))
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 14 * k));
+    c.drawPath(
+        tear(const Offset(0, -30), 185, 245),
+        Paint()
+          ..shader = Gradient.linear(const Offset(0, 215), const Offset(0, -275),
+              const [Palette.emberDeep, Palette.ember, Palette.emberHot], const [0, 0.45, 1]));
+    c.drawPath(
+        tear(const Offset(4, 90), 84, 120),
+        Paint()
+          ..shader = Gradient.radial(const Offset(4, 143), 140,
+              const [Color(0xFFFFFBEA), Color(0xFFFFE9A8), Palette.emberHot], const [0, 0.6, 1]));
+
+    SuitGlyphs.draw(c, 0, const Offset(-190, -282), 40, const Color(0xFF26304A), facet: false);
+    SuitGlyphs.draw(c, 1, const Offset(-190, -194), 34, const Color(0xFFD2473A), facet: false);
+
+    // Sparks lifting off the flame tip, looping with [spin].
+    const sparks = [(104.0, -262.0, 9.0, Palette.emberHot), (140.0, -300.0, 6.0, Palette.ember), (92.0, -322.0, 5.0, Palette.emberHot)];
+    for (var i = 0; i < sparks.length; i++) {
+      final (x, y, rad, col) = sparks[i];
+      final f = (spin * 1.5 + i / sparks.length) % 1.0;
+      final a = f < 0.15 ? f / 0.15 : (1 - f) / 0.85;
+      c.drawCircle(Offset(x + 10 * math.sin(f * math.pi * 2), y - 60 * f), rad, Paint()..color = col.withValues(alpha: a.clamp(0.0, 1.0)));
     }
-    final tp = TextPainter(
-      text: TextSpan(
-        text: '52',
-        style: TextStyle(color: Palette.brass, fontSize: r * 0.78, fontWeight: FontWeight.w900, letterSpacing: -r * 0.02, height: 1),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(c, ctr - Offset(tp.width / 2, tp.height / 2));
+    c.restore();
   }
 }
