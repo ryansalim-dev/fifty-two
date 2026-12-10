@@ -62,6 +62,19 @@ void main() {
     await tester.tap(find.text('BACK TO THE TABLE'));
     await settle(4);
     expect(g.overlays.isActive('hands'), isFalse);
+
+    // Once the deal is done, the summary's hand strip opens the list too,
+    // and its back button returns to the summary.
+    g.autoplay(6);
+    g.botPlayAnimated();
+    await settle(40);
+    expect(g.overlays.isActive('end'), isTrue);
+    await tester.tap(find.text('YOUR HANDS'));
+    await settle(4);
+    expect(g.overlays.isActive('hands'), isTrue);
+    await tester.tap(find.text('BACK TO THE SUMMARY'));
+    await settle(4);
+    expect(g.overlays.isActive('end'), isTrue);
     expect(tester.takeException(), isNull);
   });
 }

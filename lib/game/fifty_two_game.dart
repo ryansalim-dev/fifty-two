@@ -1161,6 +1161,9 @@ class FiftyTwoGame extends FlameGame {
     }
   }
 
+  /// A hand type's two-letter tag, as on the table's hand strip.
+  static String abbr(HandCat c) => _abbr[c]!;
+
   /// The colour a hand type is written in, on the table and in the hands list.
   static Color catColor(HandCat c) => _catColor(c);
 

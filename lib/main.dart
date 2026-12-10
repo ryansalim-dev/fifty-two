@@ -299,11 +299,12 @@ Widget sceneFor(String scene, DateTime date) {
               after(2.0, g.botPlayAnimated);
               // Freeze on the payout burst for the screenshot.
               after(2.95, g.pauseEngine);
-            case 'end':
+            case 'end' || 'end_hands':
               after(1.0, () {
                 g.autoplay(9);
                 g.botPlayAnimated();
               });
+              if (scene == 'end_hands') after(5.0, s.showHands);
           }
         },
       );

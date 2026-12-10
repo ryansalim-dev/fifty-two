@@ -354,18 +354,83 @@ class _EndPanel extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Palette.inkDim, fontSize: 14, height: 1.4))
           else
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: const Color(0x44000000), borderRadius: BorderRadius.circular(12)),
-              child: Text(g.shareText(), textAlign: TextAlign.center, style: const TextStyle(color: Palette.inkDim, fontSize: 13, height: 1.5)),
-            ),
+            _HandStrip(hands: g.state.history, onTap: screen.showHands),
           const SizedBox(height: 6),
           ...buttons,
         ]),
       ),
     );
   }
+}
+
+/// The deal's hands as tiles (type and points), under a label. Tapping it
+/// opens the full hands list.
+class _HandStrip extends StatelessWidget {
+  const _HandStrip({required this.hands, required this.onTap});
+  final List<PlayedHand> hands;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          Haptics.tap();
+          onTap();
+        },
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+          decoration: BoxDecoration(color: const Color(0x44000000), borderRadius: BorderRadius.circular(12)),
+          child: Column(children: [
+            const Row(children: [
+              Expanded(
+                child: Text('YOUR HANDS',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Palette.inkFaint, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 2)),
+              ),
+              Flexible(
+                child: Text('tap for details',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(color: Palette.inkFaint, fontSize: 11)),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
+              for (var i = 0; i < hands.length; i++) ...[
+                if (i > 0) const SizedBox(width: 3),
+                Expanded(child: _HandTile(hands[i])),
+              ],
+            ]),
+          ]),
+        ),
+      );
+}
+
+class _HandTile extends StatelessWidget {
+  const _HandTile(this.hand);
+  final PlayedHand hand;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 38,
+        decoration: BoxDecoration(
+          color: const Color(0x55000000),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: hand.bonus > 0 ? Palette.bounty.withValues(alpha: 0.7) : Palette.panelLine),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(FiftyTwoGame.abbr(hand.cat),
+                style: TextStyle(color: FiftyTwoGame.catColor(hand.cat), fontSize: 9.5, fontWeight: FontWeight.w900)),
+            Text('${hand.points}',
+                style: TextStyle(color: hand.bonus > 0 ? Palette.bounty : Palette.ink, fontSize: 13, fontWeight: FontWeight.w900)),
+          ]),
+        ),
+      );
 }
 
 class _Stat extends StatelessWidget {
@@ -536,9 +601,11 @@ class _HandsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = screen.game;
     final hands = g.state.history;
+    final over = g.state.isOver;
+    final back = over ? screen.showEnd : screen.hideOverlays;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: screen.hideOverlays,
+      onTap: back,
       child: _Scrim(
         child: GlassPanel(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -556,7 +623,7 @@ class _HandsPanel extends StatelessWidget {
             else
               for (var i = 0; i < hands.length; i++) _HandRow(i + 1, hands[i]),
             const SizedBox(height: 12),
-            PlaqueButton(label: 'BACK TO THE TABLE', height: 46, onTap: screen.hideOverlays),
+            PlaqueButton(label: over ? 'BACK TO THE SUMMARY' : 'BACK TO THE TABLE', height: 46, onTap: back),
           ]),
         ),
       ),
