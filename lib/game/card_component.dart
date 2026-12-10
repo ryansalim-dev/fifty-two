@@ -25,6 +25,15 @@ class CardComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   bool draggable = false;
   bool dragging = false;
 
+  /// Swipe hooks: a sideways drag that starts on a card picks cards instead
+  /// of moving this one. [onSwipe] gets the finger's position in the world.
+  void Function(CardComponent)? onSwipeBegin;
+  void Function(Vector2 at)? onSwipe;
+  bool swiping = false;
+  bool _pending = false;
+  Vector2 _dragAcc = Vector2.zero();
+  Vector2 _finger = Vector2.zero();
+
   bool selected = false;
   bool interactive = false;
   double opacity = 1;
@@ -154,6 +163,14 @@ class CardComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   void onDragStart(DragStartEvent event) {
     super.onDragStart(event);
     if (!interactive || !draggable) return;
+    // Wait for a few points of movement to tell a sideways swipe (pick
+    // cards) from a lift toward the tray (burn).
+    _pending = true;
+    _dragAcc = Vector2.zero();
+    _finger = position - size / 2 + event.localPosition;
+  }
+
+  void _beginLift() {
     dragging = true;
     _move = null;
     _home = position.clone();
@@ -163,6 +180,26 @@ class CardComponent extends PositionComponent with TapCallbacks, DragCallbacks {
 
   @override
   void onDragUpdate(DragUpdateEvent event) {
+    _finger += event.localDelta;
+    if (_pending) {
+      _dragAcc += event.localDelta;
+      if (_dragAcc.length < 8) return;
+      _pending = false;
+      if (onSwipeBegin != null && _dragAcc.x.abs() > _dragAcc.y.abs()) {
+        swiping = true;
+        onSwipeBegin!(this);
+        onSwipe?.call(_finger.clone());
+        return;
+      }
+      _beginLift();
+      position += _dragAcc;
+      onDragMove?.call(this);
+      return;
+    }
+    if (swiping) {
+      onSwipe?.call(_finger.clone());
+      return;
+    }
     if (!dragging) return;
     position += event.localDelta;
     tilt = (tilt + event.localDelta.x * 0.004).clamp(-0.25, 0.25);
@@ -172,6 +209,8 @@ class CardComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   @override
   void onDragEnd(DragEndEvent event) {
     super.onDragEnd(event);
+    _pending = false;
+    swiping = false;
     if (!dragging) return;
     dragging = false;
     tilt = 0;
@@ -181,6 +220,8 @@ class CardComponent extends PositionComponent with TapCallbacks, DragCallbacks {
   @override
   void onDragCancel(DragCancelEvent event) {
     super.onDragCancel(event);
+    _pending = false;
+    swiping = false;
     if (!dragging) return;
     dragging = false;
     tilt = 0;

@@ -14,7 +14,7 @@ void main() {
   });
 
   for (final scene in [
-    'title', 'howto', 'welcome', 'menu', 'select', 'burn', 'mid', 'tracker', 'bounty', 'end', 'tour', 'tour_perk', 'burnfx', //
+    'title', 'howto', 'welcome', 'menu', 'select', 'partial', 'burn', 'mid', 'tracker', 'bounty', 'end', 'tour', 'tour_perk', 'burnfx', //
     'title_demo', 'stats', 'stats_day', 'collection', 'themed', 'unlock', 'tour_full', 'tour_perk_new', 'stats_more', 'collection_rules', //
     'tut_hand', 'tut_pick', 'tut_play', 'tut_peek', 'tut_bounty', 'tut_burn', 'tut_pick2', 'tut_wrap',
   ]) {

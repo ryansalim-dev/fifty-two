@@ -191,6 +191,26 @@ class Save {
   bool get music => _p.getBool('music') ?? true;
   Future<void> setMusic(bool on) => _p.setBool('music', on);
 
+  bool get fastAnimations => _p.getBool('fast_anims') ?? false;
+  Future<void> setFastAnimations(bool on) => _p.setBool('fast_anims', on);
+
+  // ------------------------------------------------------- deal in progress
+
+  /// The deal being played when the app last closed: mode, seed, rule and
+  /// its moves so far ({'b': card} burns and {'p': [cards]} plays).
+  Map<String, dynamic>? get dealInProgress {
+    final s = _p.getString('in_progress');
+    if (s == null) return null;
+    try {
+      return jsonDecode(s) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveDealInProgress(Map<String, dynamic>? d) =>
+      d == null ? _p.remove('in_progress') : _p.setString('in_progress', jsonEncode(d));
+
   /// The guided first deal: offered on first launch until played or skipped.
   bool get seenTutorial => _p.getBool('seen_tutorial') ?? false;
   Future<void> markSeenTutorial() => _p.setBool('seen_tutorial', true);

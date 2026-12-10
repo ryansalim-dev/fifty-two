@@ -53,7 +53,13 @@ class GameScreenState extends State<GameScreen> {
   @override
   void initState() {
     super.initState();
-    final deal = widget.deal ?? (tour != null ? tour!.currentDeal : randomPractice());
+    final saved = _saved;
+    final deal = widget.deal ??
+        (tour != null
+            ? tour!.currentDeal
+            : saved != null
+                ? practiceDeal(saved['seed'] as int, RuleCard.values.byName(saved['rule'] as String))
+                : randomPractice());
     game = FiftyTwoGame(
       deal: deal,
       mode: widget.mode,
@@ -61,12 +67,55 @@ class GameScreenState extends State<GameScreen> {
       onMenu: () => _show('menu'),
       onHelp: () => _show('help'),
       onTutorialDone: () => Save.instance.markSeenTutorial(),
+      onMoves: _keeps ? _saveMoves : null,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await game.loaded;
+      _resume();
       if (tour?.status == TourStatus.choosing) _show('perk');
       widget.onReady?.call(game, this);
     });
+  }
+
+  // ------------------------------------------------- resume after a restart
+
+  /// Real play saves its moves; the guided deal and scripted scenes don't.
+  bool get _keeps => widget.mode != GameMode.tutorial && widget.onReady == null && Save.ready;
+
+  /// A saved practice deal to pick up when practice opens with no deal.
+  Map<String, dynamic>? get _saved {
+    if (!_keeps || widget.deal != null || widget.mode != GameMode.practice) return null;
+    final d = Save.instance.dealInProgress;
+    if (d == null || d['mode'] != GameMode.practice.name) return null;
+    if (RuleCard.values.asNameMap()[d['rule']] == null || d['seed'] is! int) return null;
+    return d;
+  }
+
+  void _saveMoves(List<Move52> moves) => Save.instance.saveDealInProgress({
+        'mode': widget.mode.name,
+        'seed': game.deal.seed,
+        'rule': game.deal.rule.name,
+        'moves': [for (final m in moves) m.toJson()],
+      });
+
+  void _forgetMoves() {
+    if (_keeps) Save.instance.saveDealInProgress(null);
+  }
+
+  /// Replay the saved moves if they belong to this deal.
+  void _resume() {
+    if (!_keeps || tour?.status == TourStatus.choosing) return;
+    final d = Save.instance.dealInProgress;
+    if (d == null || d['mode'] != widget.mode.name || d['seed'] != game.deal.seed || d['rule'] != game.deal.rule.name) return;
+    final List<Move52> moves;
+    try {
+      moves = [for (final j in d['moves'] as List) Move52.fromJson(j as Object)];
+    } catch (_) {
+      return;
+    }
+    if (moves.isEmpty) return;
+    game.resume(moves);
+    if (game.state.isOver) _finished(game);
   }
 
   void _show(String o) {
@@ -86,6 +135,7 @@ class GameScreenState extends State<GameScreen> {
   ProgressReport? report;
 
   Future<void> _finished(FiftyTwoGame g) async {
+    _forgetMoves();
     final st = g.state;
     final total = st.total, par = g.deal.par;
     switch (widget.mode) {
@@ -132,6 +182,7 @@ class GameScreenState extends State<GameScreen> {
 
   void _replay() {
     report = null;
+    _forgetMoves();
     hideOverlays();
     game.restart();
   }
@@ -507,6 +558,11 @@ class _PauseMenuState extends State<_PauseMenu> {
             Haptics.enabled = v;
             Save.instance.setHaptics(v);
             if (v) Haptics.tap();
+            setState(() {});
+          }),
+          _Toggle('Fast animations', FiftyTwoGame.fast, (v) {
+            FiftyTwoGame.fast = v;
+            Save.instance.setFastAnimations(v);
             setState(() {});
           }),
         ]),

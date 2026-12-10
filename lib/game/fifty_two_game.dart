@@ -37,7 +37,7 @@ enum _T { hand, pick1, play1, peek, bounty, burn, pick2, play2, wrap, done }
 /// The table, laid out on a fixed 390 x 844 canvas (an iPhone in points) and
 /// letterboxed on other sizes.
 class FiftyTwoGame extends FlameGame {
-  FiftyTwoGame({required this.deal, required this.mode, this.onFinished, this.onMenu, this.onHelp, this.onTutorialDone})
+  FiftyTwoGame({required this.deal, required this.mode, this.onFinished, this.onMenu, this.onHelp, this.onTutorialDone, this.onMoves})
       : super(camera: CameraComponent.withFixedResolution(width: 390, height: 844));
 
   Deal deal;
@@ -51,6 +51,17 @@ class FiftyTwoGame extends FlameGame {
 
   /// Called when the guided first deal hands over to free play.
   final void Function()? onTutorialDone;
+
+  /// Called after every burn and play with the deal's moves so far, so the
+  /// app can save them and resume this deal after a restart.
+  final void Function(List<Move52> moves)? onMoves;
+
+  /// Fast animations: the whole table runs this much quicker.
+  static bool fast = false;
+  static const double fastSpeed = 1.7;
+
+  /// Burns and plays of this deal so far, in order.
+  final List<Move52> moves = [];
 
   static const double w = 390;
   static const double h = 844;
@@ -139,6 +150,7 @@ class FiftyTwoGame extends FlameGame {
     }
     _cards.clear();
     _selected.clear();
+    moves.clear();
     _shownScore = 0;
     state = GameState(seed: d.seed, rule: d.rule, loadout: d.loadout);
     _plan = mode == GameMode.tutorial ? TutorialPlan.forSeed(d.seed, d.rule) : null;
@@ -173,8 +185,35 @@ class FiftyTwoGame extends FlameGame {
     _sync(initial: true);
   }
 
+  /// Replay saved [saved] moves instantly: resume a deal after a restart.
+  /// Stops at the first move that no longer fits.
+  void resume(List<Move52> saved) {
+    for (final m in saved) {
+      if (state.isOver) break;
+      if (m.burn != null) {
+        if (!state.canBurn || !state.hand.contains(m.burn)) break;
+        state.burn(m.burn!);
+      } else {
+        final play = m.play!;
+        if (play.length != state.playCount || !play.every(state.hand.contains)) break;
+        state.play(play);
+      }
+      moves.add(m);
+    }
+    for (final c in _cards.values) {
+      c.removeFromParent();
+    }
+    _cards.clear();
+    _selected.clear();
+    _shownScore = state.total.toDouble();
+    _sync(initial: true);
+  }
+
   /// The par bot's move here, or null at the end.
   Move? get botMove => state.isOver ? null : state.botMove(Rng(state.seed + state.turn));
+
+  /// The cards picked right now.
+  List<CardId> get selected => List.unmodifiable(_selected);
 
   /// Select exactly these cards.
   void selectCards(List<CardId> cards) {
@@ -218,6 +257,7 @@ class FiftyTwoGame extends FlameGame {
 
   @override
   void update(double dt) {
+    if (fast) dt *= fastSpeed;
     super.update(dt);
     _clock += dt;
     // Score counts up toward the real total.
@@ -318,6 +358,8 @@ class FiftyTwoGame extends FlameGame {
         ..onDragBegin = _dragBegin
         ..onDragMove = _dragMove
         ..onDrop = _drop
+        ..onSwipeBegin = _swipeBegin
+        ..onSwipe = _swipe
         ..draggable = true
         ..priority = 100 + i
         ..interactive = !state.isOver
@@ -393,6 +435,33 @@ class FiftyTwoGame extends FlameGame {
     _coachSelection();
   }
 
+  // Swipe across the hand to pick (or unpick) several cards in one drag. The
+  // first card decides which: a swipe from an unpicked card picks.
+  bool _swipePicks = true;
+  final Set<CardId> _swiped = {};
+
+  void _swipeBegin(CardComponent c) {
+    _swiped
+      ..clear()
+      ..add(c.card);
+    _swipePicks = !_selected.contains(c.card);
+    _toggle(c);
+  }
+
+  void _swipe(Vector2 at) {
+    if (_busy) return;
+    if (at.y < handY - handCard.y * 0.9 || at.y > handY + handCard.y * 0.7) return;
+    CardComponent? hit;
+    // Topmost card under the finger (later cards overlap earlier ones).
+    for (final id in _displayHand) {
+      final c = _cards[id];
+      if (c == null) continue;
+      if ((at.x - c.position.x).abs() <= c.size.x / 2) hit = c;
+    }
+    if (hit == null || !_swiped.add(hit.card)) return;
+    if (_selected.contains(hit.card) != _swipePicks) _toggle(hit);
+  }
+
   void _cycleSort() {
     Sound.button();
     sort = SortMode.values[(sort.index + 1) % SortMode.values.length];
@@ -447,6 +516,8 @@ class FiftyTwoGame extends FlameGame {
   void _burn(CardId card) {
     _selected.remove(card);
     final costs = state.nextBurnCosts;
+    moves.add(Move52.burn(card));
+    onMoves?.call(List.of(moves));
     final top = state.peek.first;
     state.burn(card);
     final comp = _cards.remove(card);
@@ -495,6 +566,8 @@ class FiftyTwoGame extends FlameGame {
     _selected.clear();
     final slot = state.turn;
     final result = state.play(cards);
+    moves.add(Move52.play(cards));
+    onMoves?.call(List.of(moves));
     final big = result.cat.index >= HandCat.fullHouse.index;
     Sound.cardsDown();
     if (_step == _T.play1 || _step == _T.play2) coach.hide();
@@ -1219,6 +1292,20 @@ class FiftyTwoGame extends FlameGame {
 
   static String _pct(double p) => '${(p * 100).round()}%';
 
+  /// What a partial pick already makes from its ranks (Pair, Trips...), or
+  /// null for nothing yet.
+  static String? _soFar(List<CardId> cards) {
+    final counts = <int, int>{};
+    for (final c in cards) {
+      counts[rankOf(c)] = (counts[rankOf(c)] ?? 0) + 1;
+    }
+    final n = counts.values.toList()..sort((a, b) => b - a);
+    if (n.isEmpty || n.first < 2) return null;
+    if (n.first >= 4) return HandCat.quads.label;
+    if (n.first == 3) return n.length > 1 && n[1] >= 2 ? HandCat.fullHouse.label : HandCat.trips.label;
+    return n.length > 1 && n[1] == 2 ? HandCat.twoPair.label : HandCat.pair.label;
+  }
+
   void _paintSelection(Canvas c, Vector2 s) {
     String text;
     Color col = Palette.inkDim;
@@ -1230,9 +1317,12 @@ class FiftyTwoGame extends FlameGame {
     } else if (_selected.isEmpty) {
       text = 'Tap ${state.playCount} cards to play them as a poker hand';
     } else if (_selected.length < state.playCount) {
+      final so = _soFar(_selected);
       text = _selected.length == 1 && state.canBurn
           ? '1 picked · or BURN it for the top card'
-          : '${_selected.length} of ${state.playCount} picked';
+          : so == null
+              ? '${_selected.length} of ${state.playCount} picked'
+              : '$so so far · ${_selected.length} of ${state.playCount}';
     } else {
       final p = state.preview(_selected);
       final climb = state.rule == RuleCard.climber && p.base > 0 && p.cat.index > state.last ? ' (climb x2)' : '';
@@ -1293,3 +1383,17 @@ class _Tap extends PositionComponent with TapCallbacks {
   void onTapUp(TapUpEvent event) => onTap();
 }
 
+/// One move of a deal, for saving and resuming: a burn or a play.
+class Move52 {
+  const Move52.burn(CardId this.burn) : play = null;
+  const Move52.play(List<CardId> this.play) : burn = null;
+  final CardId? burn;
+  final List<CardId>? play;
+
+  Object toJson() => burn != null ? {'b': burn} : {'p': play};
+
+  static Move52 fromJson(Object j) {
+    final m = j as Map<String, dynamic>;
+    return m.containsKey('b') ? Move52.burn(m['b'] as int) : Move52.play([for (final c in m['p'] as List) c as int]);
+  }
+}

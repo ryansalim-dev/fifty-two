@@ -9,6 +9,7 @@ import 'app/stats_screen.dart';
 import 'app/title_screen.dart';
 import 'art/card_sheet.dart';
 import 'art/themes.dart';
+import 'engine/cards.dart';
 import 'engine/daily.dart';
 import 'engine/perks.dart';
 import 'engine/progress.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await Save.load();
   Haptics.enabled = Save.instance.haptics;
+  FiftyTwoGame.fast = Save.instance.fastAnimations;
   Looks.table = Save.instance.progress.table;
   Looks.back = Save.instance.progress.back;
   runApp(FiftyTwoApp(args: args));
@@ -246,6 +248,18 @@ Widget sceneFor(String scene, DateTime date) {
               after(1.2, s.showMenu);
             case 'select':
               after(1.2, () => g.selectCards(g.bestPlay));
+            case 'partial':
+              // A part pick holding a pair: the live preview and CLEAR chip.
+              after(1.2, () {
+                final h = g.state.hand;
+                final pair = [
+                  for (final a in h)
+                    for (final b in h)
+                      if (a < b && rankOf(a) == rankOf(b)) [a, b]
+                ];
+                final pick = pair.isEmpty ? h.take(2).toList() : pair.first;
+                g.selectCards([...pick, h.firstWhere((c) => !pick.contains(c))]);
+              });
             case 'burn':
               after(1.0, () => g.autoplay(1));
               after(1.6, () => g.selectCards([g.state.hand[2]]));
