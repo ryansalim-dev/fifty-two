@@ -123,7 +123,7 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
                   ),
                   const SizedBox(height: 6),
                   // One line each, shrunk on small screens and large type.
-                  const FittedBox(fit: BoxFit.scaleDown, child: BrassText('FIFTY-TWO', size: 46, spacing: 5)),
+                  const FittedBox(fit: BoxFit.scaleDown, child: BrassText('UNDEALT', size: 46, spacing: 5)),
                   const SizedBox(height: 10),
                   const FittedBox(
                     fit: BoxFit.scaleDown,
