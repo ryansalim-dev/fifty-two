@@ -179,7 +179,7 @@ abstract final class Icons52 {
   }
 }
 
-/// The Fifty-Two medallion: a sun with a crescent bite, "52" at its heart.
+/// The Undealt medallion: a sun with a crescent bite, "52" at its heart.
 /// Echoes the K (sun), Q (crescent) and the card back.
 abstract final class Emblem {
   static void draw(Canvas c, Offset ctr, double r, {double spin = 0, double glow = 1}) {

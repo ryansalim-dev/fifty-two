@@ -1381,7 +1381,7 @@ class FiftyTwoGame extends FlameGame {
   String shareText() {
     final diff = state.total - deal.par;
     final grid = state.history.map((hd) => _emoji[hd.cat]).join();
-    return 'Fifty-Two · ${deal.label} · ${deal.rule.title}\n'
+    return 'Undealt · ${deal.label} · ${deal.rule.title}\n'
         '${state.total} (par ${deal.par}, ${diff >= 0 ? '+' : ''}$diff)\n'
         '$grid\n'
         '🎯 ${state.bountiesHit}/${state.bounties.length}  🔥 ${state.burnsUsed}/${state.burnLimit}';

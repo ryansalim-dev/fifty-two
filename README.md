@@ -1,4 +1,4 @@
-# Fifty-Two
+# Undealt
 
 One deck, no reshuffle. A single-player poker card game prototype in Flutter + Flame.
 

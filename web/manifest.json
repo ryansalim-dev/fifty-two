@@ -1,11 +1,11 @@
 {
-    "name": "fifty_two",
-    "short_name": "fifty_two",
+    "name": "Undealt",
+    "short_name": "Undealt",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "One deck, no reshuffle. A single-player poker card game.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

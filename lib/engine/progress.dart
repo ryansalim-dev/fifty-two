@@ -122,7 +122,7 @@ String rankTitle(int level) => switch (level) {
       <= 8 => 'High Roller',
       <= 11 => 'Table Captain',
       <= 14 => 'House Legend',
-      _ => 'Fifty-Two Master',
+      _ => 'Undealt Master',
     };
 
 /// XP for one finished deal: 10 for playing it, 15 for beating par, 5 for

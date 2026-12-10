@@ -47,7 +47,7 @@ class FiftyTwoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Fifty-Two',
+      title: 'Undealt',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, scaffoldBackgroundColor: Looks.tableLook.deep),
       // The layouts are tuned for type sizes up to a little past the default;

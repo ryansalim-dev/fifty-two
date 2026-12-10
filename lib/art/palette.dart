@@ -11,7 +11,7 @@ enum SuitColors {
   final String title;
 }
 
-/// Fifty-Two's own palette. Four suit colours by default (a four-colour
+/// Undealt's own palette. Four suit colours by default (a four-colour
 /// deck) so flush draws read at a glance on a small phone screen.
 abstract final class Palette {
   // Table
