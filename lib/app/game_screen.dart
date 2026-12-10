@@ -389,7 +389,7 @@ class _HandStrip extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: Palette.inkFaint, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 2)),
               ),
-              Flexible(
+              Expanded(
                 child: Text('tap for details',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

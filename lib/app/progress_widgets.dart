@@ -17,6 +17,9 @@ class BrassBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
+        // Full width of its slot: in a centred Column it would otherwise
+        // shrink to a sliver.
+        width: double.infinity,
         height: height,
         decoration: BoxDecoration(
           color: const Color(0x44000000),
