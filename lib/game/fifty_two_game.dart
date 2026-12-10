@@ -37,7 +37,7 @@ enum _T { hand, pick1, play1, peek, bounty, burn, pick2, play2, wrap, done }
 /// The table, laid out on a fixed 390 x 844 canvas (an iPhone in points) and
 /// letterboxed on other sizes.
 class FiftyTwoGame extends FlameGame {
-  FiftyTwoGame({required this.deal, required this.mode, this.onFinished, this.onMenu, this.onHelp, this.onTutorialDone, this.onMoves})
+  FiftyTwoGame({required this.deal, required this.mode, this.onFinished, this.onMenu, this.onHelp, this.onScore, this.onTutorialDone, this.onMoves})
       : super(camera: CameraComponent.withFixedResolution(width: 390, height: 844));
 
   Deal deal;
@@ -48,6 +48,9 @@ class FiftyTwoGame extends FlameGame {
   final void Function(FiftyTwoGame game)? onFinished;
   final void Function()? onMenu;
   final void Function()? onHelp;
+
+  /// Tapping the score plaque: the hands played so far this deal.
+  final void Function()? onScore;
 
   /// Called when the guided first deal hands over to free play.
   final void Function()? onTutorialDone;
@@ -121,6 +124,11 @@ class FiftyTwoGame extends FlameGame {
     world.add(Painted(position: Vector2.zero(), size: Vector2(w, 160), painter: _paintHud));
     world.add(_Tap(Vector2(14, 44), Vector2(40, 40), () => onMenu?.call(), _paintMenuIcon));
     world.add(_Tap(Vector2(w - 54, 44), Vector2(40, 40), () => onHelp?.call(), _paintHelpIcon));
+    world.add(_Tap(Vector2(16, 90), Vector2(124, 62), () {
+      if (onScore == null) return;
+      Haptics.tap();
+      onScore!();
+    }, (_, _) {}));
     _ruleCard = RuleCardComponent(deal.rule, position: Vector2(16, trayY), size: Vector2(96, trayH));
     world.add(_ruleCard);
     world.add(Painted(position: Vector2(trayX, trayY), size: Vector2(trayW, trayH), painter: _paintTray)..priority = -1);
@@ -911,6 +919,16 @@ class FiftyTwoGame extends FlameGame {
     final score = layoutText('${_shownScore.round()}',
         const TextStyle(color: Palette.ink, fontSize: 32, fontWeight: FontWeight.w900, height: 1));
     score.paint(c, const Offset(29, 112));
+    // A small list mark: tap the plaque for the hands played.
+    final mark = Paint()
+      ..color = Palette.inkFaint
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 3; i++) {
+      final y = 100.0 + i * 4.5;
+      c.drawCircle(Offset(sr.right - 23, y), 1, Paint()..color = Palette.inkFaint);
+      c.drawLine(Offset(sr.right - 19, y), Offset(sr.right - 12, y), mark);
+    }
 
     // Par plaque, with par pace: where par stood after as many hands.
     const pr = Rect.fromLTWH(w - 140, 90, 124, 62);
@@ -1143,6 +1161,9 @@ class FiftyTwoGame extends FlameGame {
     }
   }
 
+  /// The colour a hand type is written in, on the table and in the hands list.
+  static Color catColor(HandCat c) => _catColor(c);
+
   static Color _catColor(HandCat c) => switch (c) {
         HandCat.high => Palette.inkFaint,
         HandCat.pair || HandCat.twoPair => Palette.inkDim,
@@ -1240,17 +1261,19 @@ class FiftyTwoGame extends FlameGame {
     final inHand = state.hand.toSet();
     const x0 = 34.0, y0 = 27.0;
     final cw = (s.x - x0 - 12) / 13;
-    const ch = 17.0;
+    // Rows sized to leave the same margin under the last row as above the
+    // tabs.
+    const ch = 14.0;
     for (var r = 2; r <= 14; r++) {
       final t = layoutText(rankLabel(r), const TextStyle(color: Palette.inkFaint, fontSize: 9, fontWeight: FontWeight.w800));
       t.paint(c, Offset(x0 + (r - 2) * cw + (cw - t.width) / 2, y0 - 2));
     }
     for (var su = 0; su < 4; su++) {
-      final y = y0 + 11 + su * (ch + 1.5);
-      SuitGlyphs.draw(c, su, Offset(22, y + ch / 2), 6.5, Palette.suitsOnDark[su], facet: false);
+      final y = y0 + 11 + su * (ch + 2);
+      SuitGlyphs.draw(c, su, Offset(22, y + ch / 2), 6, Palette.suitsOnDark[su], facet: false);
       for (var r = 2; r <= 14; r++) {
         final id = cardOf(r, su);
-        final cell = Rect.fromLTWH(x0 + (r - 2) * cw + 1.5, y + 1, cw - 3, ch - 2);
+        final cell = Rect.fromLTWH(x0 + (r - 2) * cw + 2, y + 1, cw - 4, ch - 2);
         final rr = RRect.fromRectAndRadius(cell, const Radius.circular(3));
         if (inDeck.contains(id)) {
           c.drawRRect(rr, Paint()..color = Palette.suitsOnDark[su].withValues(alpha: 0.9));

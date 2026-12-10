@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../art/palette.dart';
 import '../engine/daily.dart';
 import '../engine/progress.dart';
 import '../engine/scoring.dart';
@@ -193,6 +194,9 @@ class Save {
 
   bool get fastAnimations => _p.getBool('fast_anims') ?? false;
   Future<void> setFastAnimations(bool on) => _p.setBool('fast_anims', on);
+
+  SuitColors get suitColors => SuitColors.values.asNameMap()[_p.getString('suit_colors')] ?? SuitColors.lantern;
+  Future<void> setSuitColors(SuitColors s) => _p.setString('suit_colors', s.name);
 
   // ------------------------------------------------------- deal in progress
 

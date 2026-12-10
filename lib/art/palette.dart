@@ -1,7 +1,18 @@
 import 'dart:ui';
 
-/// Fifty-Two's own palette. Four suit colours (a four-colour deck) so flush
-/// draws read at a glance on a small phone screen.
+/// The suit colour sets. Lantern is the house four-colour deck; Bold is the
+/// card-room black, red, blue and green; Two is plain red and black.
+enum SuitColors {
+  lantern('Lantern'),
+  bold('Bold'),
+  two('Two-color');
+
+  const SuitColors(this.title);
+  final String title;
+}
+
+/// Fifty-Two's own palette. Four suit colours by default (a four-colour
+/// deck) so flush draws read at a glance on a small phone screen.
 abstract final class Palette {
   // Table
   static const tableTop = Color(0xFF14323A);
@@ -30,20 +41,70 @@ abstract final class Palette {
   static const paperShade = Color(0xFFE9DFCC);
   static const paperEdge = Color(0xFFCDBFA6);
 
-  // Suits: spades ink, hearts vermilion, diamonds saffron, clubs jade.
-  static const suits = <Color>[
+  /// Which suit colours are in use. Set from the save at launch and from
+  /// the pause menu.
+  static SuitColors suitColors = SuitColors.lantern;
+
+  /// Suit colours on card paper.
+  static List<Color> get suits => suitsFor(suitColors);
+
+  /// Suit colours on the dark table (spades ink is too dark there).
+  static List<Color> get suitsOnDark => suitsOnDarkFor(suitColors);
+
+  static List<Color> suitsFor(SuitColors s) => switch (s) {
+        SuitColors.lantern => _lantern,
+        SuitColors.bold => _bold,
+        SuitColors.two => _two,
+      };
+
+  static List<Color> suitsOnDarkFor(SuitColors s) => switch (s) {
+        SuitColors.lantern => _lanternOnDark,
+        SuitColors.bold => _boldOnDark,
+        SuitColors.two => _twoOnDark,
+      };
+
+  // Lantern: spades ink, hearts vermilion, diamonds saffron, clubs jade.
+  static const _lantern = <Color>[
     Color(0xFF26304A),
     Color(0xFFD2473A),
     Color(0xFFD88B17),
     Color(0xFF1E8A6E),
   ];
-
-  /// Suit colours on the dark table (spades ink is too dark there).
-  static const suitsOnDark = <Color>[
+  static const _lanternOnDark = <Color>[
     Color(0xFFAEB9DC),
     Color(0xFFE0675A),
     Color(0xFFE8A23A),
     Color(0xFF39B08E),
+  ];
+
+  // Bold: the card-room four-colour deck. Black, red, blue, green: hearts
+  // and diamonds no longer share a warm hue, which also helps colour-blind
+  // players tell them apart.
+  static const _bold = <Color>[
+    Color(0xFF1C1F26),
+    Color(0xFFD12F2A),
+    Color(0xFF1F5FD0),
+    Color(0xFF178A3A),
+  ];
+  static const _boldOnDark = <Color>[
+    Color(0xFFD3D6DE),
+    Color(0xFFF2675C),
+    Color(0xFF6EA4FF),
+    Color(0xFF4CC46E),
+  ];
+
+  // Two-colour: the traditional red and black.
+  static const _two = <Color>[
+    Color(0xFF1C1F26),
+    Color(0xFFD12F2A),
+    Color(0xFFD12F2A),
+    Color(0xFF1C1F26),
+  ];
+  static const _twoOnDark = <Color>[
+    Color(0xFFD3D6DE),
+    Color(0xFFF2675C),
+    Color(0xFFF2675C),
+    Color(0xFFD3D6DE),
   ];
 
   // Card back

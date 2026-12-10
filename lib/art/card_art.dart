@@ -22,6 +22,9 @@ abstract final class CardArt {
 
   static Picture face(CardId c) => _faces.putIfAbsent(c, () => _record((cv) => _paintFace(cv, c)));
 
+  /// Forget the cached faces, after the suit colours change.
+  static void clearFaces() => _faces.clear();
+
   /// A card back: [style], or the one in use.
   static Picture back([CardBack? style]) {
     final b = style ?? Looks.back;

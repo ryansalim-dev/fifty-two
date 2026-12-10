@@ -4,10 +4,14 @@ import 'package:flame/game.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../art/card_art.dart';
 import '../art/palette.dart';
 import '../art/perk_art.dart';
+import '../art/suits.dart';
 import '../art/table.dart';
+import '../engine/cards.dart';
 import '../engine/daily.dart';
+import '../engine/game_state.dart';
 import '../engine/perks.dart';
 import '../engine/progress.dart';
 import '../art/themes.dart';
@@ -66,6 +70,7 @@ class GameScreenState extends State<GameScreen> {
       onFinished: _finished,
       onMenu: () => _show('menu'),
       onHelp: () => _show('help'),
+      onScore: () => _show('hands'),
       onTutorialDone: () => Save.instance.markSeenTutorial(),
       onMoves: _keeps ? _saveMoves : null,
     );
@@ -119,14 +124,16 @@ class GameScreenState extends State<GameScreen> {
   }
 
   void _show(String o) {
-    for (final k in ['menu', 'help', 'end', 'perk']) {
+    for (final k in _overlays) {
       game.overlays.remove(k);
     }
     game.overlays.add(o);
   }
 
+  static const _overlays = ['menu', 'help', 'end', 'perk', 'hands'];
+
   void hideOverlays() {
-    for (final k in ['menu', 'help', 'end', 'perk']) {
+    for (final k in _overlays) {
       game.overlays.remove(k);
     }
   }
@@ -179,6 +186,7 @@ class GameScreenState extends State<GameScreen> {
   void showEnd() => _show('end');
   void showMenu() => _show('menu');
   void showPerks() => _show('perk');
+  void showHands() => _show('hands');
 
   void _replay() {
     report = null;
@@ -218,6 +226,7 @@ class GameScreenState extends State<GameScreen> {
           'perk': (context, g) => _PerkPicker(tour: tour!, onPick: _pick),
           'help': (context, g) => HowToPlay(onDone: hideOverlays),
           'menu': (context, g) => _PauseMenu(screen: this),
+          'hands': (context, g) => _HandsPanel(screen: this),
         },
       ),
     );
@@ -517,6 +526,105 @@ class _PerkIcon extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
+/// Every hand played this deal, with its cards and what it scored. Opened
+/// by tapping the score.
+class _HandsPanel extends StatelessWidget {
+  const _HandsPanel({required this.screen});
+  final GameScreenState screen;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = screen.game;
+    final hands = g.state.history;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: screen.hideOverlays,
+      child: _Scrim(
+        child: GlassPanel(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('HANDS THIS DEAL',
+                style: TextStyle(color: Palette.brass, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 3)),
+            const SizedBox(height: 4),
+            Text('${g.state.total} pts  ·  par ${g.deal.par}',
+                style: const TextStyle(color: Palette.ink, fontSize: 18, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 12),
+            if (hands.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Text('No hands played yet.', style: TextStyle(color: Palette.inkDim, fontSize: 14)),
+              )
+            else
+              for (var i = 0; i < hands.length; i++) _HandRow(i + 1, hands[i]),
+            const SizedBox(height: 12),
+            PlaqueButton(label: 'BACK TO THE TABLE', height: 46, onTap: screen.hideOverlays),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _HandRow extends StatelessWidget {
+  const _HandRow(this.n, this.hand);
+  final int n;
+  final PlayedHand hand;
+
+  @override
+  Widget build(BuildContext context) {
+    final extras = [
+      if (hand.bonus > 0) '+${hand.bonus} bounty',
+      if (hand.kindle > 0) '+${hand.kindle} kindling',
+    ];
+    return Container(
+      height: 40,
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(9)),
+      child: Row(children: [
+        SizedBox(
+          width: 18,
+          child: Text('$n', style: const TextStyle(color: Palette.inkFaint, fontSize: 12, fontWeight: FontWeight.w900)),
+        ),
+        SizedBox(width: 5 * 20.0, height: 30, child: CustomPaint(painter: _MiniCards(hand.cards))),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(hand.cat.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: FiftyTwoGame.catColor(hand.cat), fontSize: 13, fontWeight: FontWeight.w900)),
+            if (extras.isNotEmpty)
+              Text(extras.join('  '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Palette.bounty, fontSize: 10.5, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+        Text('${hand.points}',
+            style: TextStyle(
+                color: hand.bonus > 0 ? Palette.bounty : Palette.ink, fontSize: 17, fontWeight: FontWeight.w900)),
+      ]),
+    );
+  }
+}
+
+/// A hand's cards, small and overlapping.
+class _MiniCards extends CustomPainter {
+  _MiniCards(this.cards);
+  final List<CardId> cards;
+
+  @override
+  void paint(Canvas c, Size s) {
+    final h = s.height, w = h / CardArt.aspect;
+    for (var i = 0; i < cards.length; i++) {
+      CardArt.draw(c, Rect.fromLTWH(i * (s.width - w) / 4, 0, w, h), card: cards[i]);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniCards old) => old.cards != cards;
+}
+
 class _PauseMenu extends StatefulWidget {
   const _PauseMenu({required this.screen});
   final GameScreenState screen;
@@ -565,10 +673,73 @@ class _PauseMenuState extends State<_PauseMenu> {
             Save.instance.setFastAnimations(v);
             setState(() {});
           }),
+          _SuitColorsRow(Palette.suitColors, () {
+            final next = SuitColors.values[(Palette.suitColors.index + 1) % SuitColors.values.length];
+            Palette.suitColors = next;
+            CardArt.clearFaces();
+            Save.instance.setSuitColors(next);
+            Haptics.tap();
+            Sound.tap();
+            setState(() {});
+          }),
         ]),
       ),
     );
   }
+}
+
+/// The suit colours row: tap to cycle Lantern, Bold and Two-color, with
+/// the four suits drawn in the colours picked.
+class _SuitColorsRow extends StatelessWidget {
+  const _SuitColorsRow(this.value, this.onTap);
+  final SuitColors value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 44,
+          child: Row(children: [
+            const SizedBox(width: 6),
+            const Expanded(
+                child: Text('Suit colors', style: TextStyle(color: Palette.ink, fontSize: 16, fontWeight: FontWeight.w700))),
+            Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: const Color(0x33000000),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Palette.brass.withValues(alpha: 0.6)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 50, height: 16, child: CustomPaint(painter: _SuitSwatch(value))),
+                const SizedBox(width: 6),
+                Text(value.title.toUpperCase(),
+                    style: const TextStyle(color: Palette.brass, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+              ]),
+            ),
+            const SizedBox(width: 4),
+          ]),
+        ),
+      );
+}
+
+class _SuitSwatch extends CustomPainter {
+  _SuitSwatch(this.colors);
+  final SuitColors colors;
+
+  @override
+  void paint(Canvas c, Size s) {
+    final cols = Palette.suitsOnDarkFor(colors);
+    for (var su = 0; su < 4; su++) {
+      SuitGlyphs.draw(c, su, Offset(6 + su * 12.7, s.height / 2), 5.6, cols[su], facet: false);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SuitSwatch old) => old.colors != colors;
 }
 
 /// One settings row in the pause menu.

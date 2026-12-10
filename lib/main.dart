@@ -17,6 +17,7 @@ import 'engine/scoring.dart';
 import 'engine/tour.dart';
 import 'engine/tutorial.dart';
 import 'game/fifty_two_game.dart';
+import 'art/palette.dart';
 import 'game/haptics.dart';
 import 'game/sound.dart';
 
@@ -33,6 +34,7 @@ Future<void> main() async {
   FiftyTwoGame.fast = Save.instance.fastAnimations;
   Looks.table = Save.instance.progress.table;
   Looks.back = Save.instance.progress.back;
+  Palette.suitColors = Save.instance.suitColors;
   runApp(FiftyTwoApp(args: args));
   // Audio loads after the first frame so it never holds up launch.
   Sound.init(effects: Save.instance.sound, music: Save.instance.music, startMusic: args['scene'] == null);
@@ -238,6 +240,9 @@ Widget sceneFor(String scene, DateTime date) {
       );
     default:
       final deal = dailyDeal(date);
+      if (scene.startsWith('suits_')) {
+        Palette.suitColors = scene == 'suits_two' ? SuitColors.two : SuitColors.bold;
+      }
       return GameScreen(
         mode: GameMode.daily,
         deal: deal,
@@ -268,6 +273,13 @@ Widget sceneFor(String scene, DateTime date) {
               after(1.6, () => g.burnCard(g.state.hand[2]));
               after(1.95, g.pauseEngine);
             case 'mid':
+              after(1.0, () => g.autoplay(5));
+              after(1.6, () => g.selectCards(g.bestPlay));
+            case 'hands':
+              // The hands list behind the score, five hands in.
+              after(1.0, () => g.autoplay(5));
+              after(1.6, s.showHands);
+            case 'suits_bold' || 'suits_two':
               after(1.0, () => g.autoplay(5));
               after(1.6, () => g.selectCards(g.bestPlay));
             case 'tracker':
