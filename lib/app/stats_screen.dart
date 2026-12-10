@@ -195,17 +195,21 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Flexible(
-            child: Text(label, style: const TextStyle(color: Palette.inkDim, fontSize: 14, fontWeight: FontWeight.w600)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(value,
-                textAlign: TextAlign.right,
-                style: const TextStyle(color: Palette.ink, fontSize: 14, fontWeight: FontWeight.w800)),
-          ),
-        ]),
+        // Label on the left, value flush right; long values wrap on the right.
+        child: LayoutBuilder(
+          builder: (context, c) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Text(label, style: const TextStyle(color: Palette.inkDim, fontSize: 14, fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: c.maxWidth * 0.68),
+              child: Text(value,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(color: Palette.ink, fontSize: 14, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+        ),
       );
 }
 
@@ -274,7 +278,9 @@ class _RateRow extends StatelessWidget {
             child: Text(name, style: const TextStyle(color: Palette.inkDim, fontSize: 14, fontWeight: FontWeight.w600)),
           ),
         ),
+        const SizedBox(width: 8),
         Expanded(child: BrassBar(value: stats.rate, height: 10)),
+        const SizedBox(width: 8),
         SizedBox(
           width: 86,
           child: FittedBox(
@@ -303,11 +309,15 @@ class _HandBars extends StatelessWidget {
           child: Row(children: [
             SizedBox(
               width: 116,
-              child: Text(c.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Palette.inkDim, fontSize: 13, fontWeight: FontWeight.w600)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(c.label,
+                    maxLines: 1,
+                    style: const TextStyle(color: Palette.inkDim, fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
             ),
+            const SizedBox(width: 8),
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,

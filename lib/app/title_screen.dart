@@ -122,10 +122,15 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const BrassText('FIFTY-TWO', size: 46, spacing: 5),
+                  // One line each, shrunk on small screens and large type.
+                  const FittedBox(fit: BoxFit.scaleDown, child: BrassText('FIFTY-TWO', size: 46, spacing: 5)),
                   const SizedBox(height: 10),
-                  const Text('ONE DECK  ·  NO RESHUFFLE  ·  BEAT PAR',
-                      style: TextStyle(color: Palette.inkDim, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 2.2)),
+                  const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('ONE DECK  ·  NO RESHUFFLE  ·  BEAT PAR',
+                        maxLines: 1,
+                        style: TextStyle(color: Palette.inkDim, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 2.2)),
+                  ),
                   Expanded(
                     child: TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: 1),

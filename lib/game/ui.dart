@@ -76,6 +76,19 @@ Label layoutText(String text, TextStyle style,
   return Label._(tp, suits, fs * 0.4, suitColor);
 }
 
+/// A one-line label, shrunk (font and letter spacing together) until it is
+/// no wider than [maxWidth] or reaches [minSize].
+Label fitText(String text, TextStyle style, double maxWidth, {double minSize = 7}) {
+  final base = style.fontSize ?? 14;
+  var fs = base;
+  while (true) {
+    final k = fs / base;
+    final t = layoutText(text, style.copyWith(fontSize: fs, letterSpacing: (style.letterSpacing ?? 0) * k));
+    if (t.width <= maxWidth || fs <= minSize) return t;
+    fs = math.max(minSize, fs - 0.5);
+  }
+}
+
 enum ButtonStyle52 { primary, secondary, ember }
 
 /// A button drawn in the game's style: a brass plaque, a dark glass one, or
@@ -153,7 +166,9 @@ class Button extends PositionComponent with TapCallbacks {
               ..strokeWidth = 1.2);
     }
     final dark = style != ButtonStyle52.secondary;
-    final tp = layoutText(
+    final iconW = icon == null ? 0.0 : 20.0;
+    // One line, shrunk to fit beside the icon ("NO BURNS" on the burn button).
+    final tp = fitText(
       label,
       TextStyle(
         color: dark ? const Color(0xFF2A1F12).withValues(alpha: on ? 1 : 0.45) : (on ? Palette.ink : Palette.inkFaint),
@@ -161,9 +176,9 @@ class Button extends PositionComponent with TapCallbacks {
         fontWeight: FontWeight.w900,
         letterSpacing: style == ButtonStyle52.primary ? 1.8 : 1.0,
       ),
-      maxWidth: size.x - 12,
+      size.x - 14 - iconW,
+      minSize: 10.5,
     );
-    final iconW = icon == null ? 0.0 : 20.0;
     final x0 = (size.x - tp.width - iconW) / 2;
     final y = (size.y - tp.height) / 2 + (dark ? sink : sink * 0.6);
     icon?.call(canvas, Offset(x0 + 7, size.y / 2 + (dark ? sink : 0)), on);

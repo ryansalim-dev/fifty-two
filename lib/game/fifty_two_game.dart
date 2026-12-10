@@ -987,34 +987,38 @@ class FiftyTwoGame extends FlameGame {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.2);
       Icons52.target(c, Offset(r.left + 15, r.top + 17), 7, color);
-      if (b[i].kind == BountyKind.suitFlush) {
-        SuitGlyphs.draw(c, b[i].param, Offset(r.left + 34, r.top + 17), 6.5,
-            live || !open ? Palette.suitsOnDark[b[i].param] : Palette.inkFaint,
-            facet: false);
+      final dead = open && !live;
+      // Top right: the reward, PAID, or why it can no longer pay. Shrunk to
+      // fit what is left of the row; a narrow chip says MISSED.
+      final roomR = cw - 30 - 8;
+      late Label tag;
+      if (dead) {
+        const st = TextStyle(color: Palette.inkFaint, fontSize: 8.5, fontWeight: FontWeight.w900, letterSpacing: 1);
+        tag = fitText(state.isOver ? 'MISSED' : 'OUT OF REACH', st, roomR, minSize: 7.5);
+        if (tag.width > roomR) tag = fitText('MISSED', st, roomR, minSize: 7);
+      } else {
+        tag = fitText(open ? '+${b[i].reward}' : 'PAID',
+            TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: open ? 0 : 1.2), roomR,
+            minSize: 9);
       }
-      final reward = layoutText(open ? '+${b[i].reward}' : 'PAID',
-          TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: open ? 0 : 1.2));
-      reward.paint(c, Offset(r.right - 8 - reward.width, r.top + 10));
-      // One line: shrink the label until it fits the chip.
-      var fs = 10.0;
-      late Label t;
-      while (true) {
-        t = layoutText(b[i].short,
-            TextStyle(
-                color: !open ? Palette.good : (live ? Palette.ink : Palette.inkFaint),
-                fontSize: fs,
-                fontWeight: FontWeight.w900,
-                letterSpacing: fs < 8 ? 0 : 0.4));
-        if (t.width <= cw - 14 || fs <= 6) break;
-        fs -= 0.5;
+      final tagX = r.right - 8 - tag.width;
+      tag.paint(c, Offset(tagX, r.top + 17 - tag.height / 2));
+      // The suit, when the chip has room for it beside the tag.
+      if (b[i].kind == BountyKind.suitFlush && !dead && tagX - 4 >= r.left + 40.5) {
+        SuitGlyphs.draw(c, b[i].param, Offset(r.left + 34, r.top + 17), 6.5, Palette.suitsOnDark[b[i].param], facet: false);
       }
+      // One line: shrink the label to fit the chip, then abbreviate.
+      final ls = TextStyle(
+          color: !open ? Palette.good : (live ? Palette.ink : Palette.inkFaint),
+          fontSize: 10,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.4);
+      var t = fitText(b[i].short, ls, cw - 16, minSize: 7.5);
+      if (t.width > cw - 16) t = fitText(b[i].short.replaceAll('STRAIGHT', 'STR.'), ls, cw - 16, minSize: 7);
       t.paint(c, Offset(r.left + 8, r.top + 30));
-      if (open && !live) {
+      if (dead) {
         final y = r.top + 30 + t.height / 2;
         c.drawLine(Offset(r.left + 8, y), Offset(r.left + 8 + t.width, y), Paint()..color = Palette.inkFaint);
-        final out = layoutText(state.isOver ? 'MISSED' : 'OUT OF REACH',
-            const TextStyle(color: Palette.inkFaint, fontSize: 8.5, fontWeight: FontWeight.w900, letterSpacing: 1));
-        out.paint(c, Offset(r.left + 28, r.top + 12));
       }
     }
   }

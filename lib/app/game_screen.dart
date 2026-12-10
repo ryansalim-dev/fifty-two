@@ -436,11 +436,18 @@ class _PerkCard extends StatelessWidget {
                   style: const TextStyle(color: Palette.brass, fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
             ),
             const SizedBox(height: 8),
+            // Shrinks rather than clips under TAP TO TAKE with large text.
             Expanded(
-              child: Text(perk.text,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.fade,
-                  style: const TextStyle(color: Palette.ink, fontSize: 13, height: 1.3)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: 132,
+                  child: Text(perk.text,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Palette.ink, fontSize: 13, height: 1.3)),
+                ),
+              ),
             ),
             const Text('TAP TO TAKE', style: TextStyle(color: Palette.inkFaint, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 2)),
           ]),

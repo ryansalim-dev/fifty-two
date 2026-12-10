@@ -46,6 +46,9 @@ class FiftyTwoApp extends StatelessWidget {
       title: 'Fifty-Two',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, scaffoldBackgroundColor: Looks.tableLook.deep),
+      // The layouts are tuned for type sizes up to a little past the default;
+      // larger Dynamic Type sizes are capped there so nothing clips.
+      builder: (context, child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.25, child: child!),
       home: _home(),
     );
   }
@@ -152,6 +155,26 @@ Widget sceneFor(String scene, DateTime date) {
         t.pick(t.offer().first);
       }
       return GameScreen(mode: GameMode.tour, tour: t, onReady: (g, s) => after(1.2, () => g.autoplay(2)));
+    case 'dead':
+    case 'dead4':
+      // A bounty that can no longer be made, mid deal (dead4: four bounties).
+      final t = Tour(seed: 4242, rules: RuleCard.values, pool: Perk.values);
+      for (var i = 0; i < 7; i++) {
+        t.finishDeal(999, 1);
+        t.pick(t.offer().first);
+      }
+      void toDead(FiftyTwoGame g) {
+        bool dead() => [for (var i = 0; i < g.state.bounties.length; i++) g.state.bountyOpen(i) && !g.state.bountyLive(i)].any((d) => d);
+        for (var i = 0; i < 8 && !dead(); i++) {
+          g.autoplay(1);
+        }
+      }
+      return scene == 'dead'
+          ? GameScreen(
+              mode: GameMode.practice,
+              deal: practiceDeal(8, RuleCard.straightDouble),
+              onReady: (g, s) => after(1.2, () => toDead(g)))
+          : GameScreen(mode: GameMode.tour, tour: t, onReady: (g, s) => after(1.2, () => toDead(g)));
     case 'howto':
       return TitleScreen(today: date, showHowTo: true);
     case 'howto_rules':

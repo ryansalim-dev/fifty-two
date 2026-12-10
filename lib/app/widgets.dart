@@ -112,11 +112,13 @@ class _PlaqueButtonState extends State<PlaqueButton> {
                         ),
                         if (widget.sub != null) ...[
                           const SizedBox(height: 2),
-                          Text(widget.sub!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  color: text.withValues(alpha: 0.72), fontSize: 12, fontWeight: FontWeight.w700)),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(widget.sub!,
+                                maxLines: 1,
+                                style: TextStyle(
+                                    color: text.withValues(alpha: 0.72), fontSize: 12, fontWeight: FontWeight.w700)),
+                          ),
                         ],
                       ],
                     ),
