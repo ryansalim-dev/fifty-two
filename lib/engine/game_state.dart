@@ -16,7 +16,7 @@ const int burnCap = 3;
 const int freeBurns = 2;
 
 class PlayedHand {
-  PlayedHand(this.cards, this.cat, this.base, {this.bonus = 0, this.hits = const []});
+  PlayedHand(this.cards, this.cat, this.base, {this.bonus = 0, this.hits = const [], this.kindle = 0});
   final List<CardId> cards;
   final HandCat cat;
 
@@ -29,7 +29,10 @@ class PlayedHand {
   /// Indexes of the bounties this hand paid.
   final List<int> hits;
 
-  int get points => base + bonus;
+  /// Kindling: points for a burn made before this hand.
+  final int kindle;
+
+  int get points => base + bonus + kindle;
 }
 
 /// Shuffle a deck from a seed. The deal depends only on the seed.
@@ -78,7 +81,16 @@ class GameState {
   bool get isOver => history.length >= handsPerDeck;
   int get total => history.fold(0, (a, h) => a + h.points);
   int get deckLeft => _deck.length;
-  int get peekCount => loadout.peekSize;
+  int get peekCount => loadout.peekSize + (rule == RuleCard.openBook ? openBookExtraPeek : 0);
+
+  /// Burns this deal allows: 3, or 1 under Open Book.
+  int get burnLimit => rule == RuleCard.openBook ? openBookBurns : burnCap;
+
+  /// What the last hand left to beat (Climber), 0 otherwise.
+  int get last => history.isEmpty ? 0 : scorer.nextLast(history.last.cat);
+
+  /// Kindling points earned by a burn this hand, paid when the hand is played.
+  int kindleThisHand = 0;
   List<CardId> get peek => _deck.take(peekCount).toList();
 
   /// How many cards the next play takes: 5, or all of a short last hand.
@@ -96,14 +108,18 @@ class GameState {
   /// An open bounty is live while the hand plus the deck could still make it.
   bool bountyLive(int i) => bountyOpen(i) && !isOver && bounties[i].possible([...hand, ..._deck]);
 
-  int get burnsLeft => burnCap - burnsUsed;
+  int get burnsLeft => burnLimit - burnsUsed;
   bool get canBurn =>
-      !isOver && !burnedThisHand && burnsUsed < burnCap && _deck.isNotEmpty && turn < handsPerDeck - 1;
+      !isOver && !burnedThisHand && burnsUsed < burnLimit && _deck.isNotEmpty && turn < handsPerDeck - 1;
 
   /// Whether the next burn shortens the last hand.
   bool get nextBurnCosts => burnsUsed >= freeBurns && !loadout.freeBurn;
 
-  TableView get view => TableView(hand: hand, peek: peek, unseen: unseen, deckLeft: deckLeft, mask: openMask);
+  /// Whether a burn already made the last hand short.
+  bool get lastHandShort => burnsUsed > freeBurns && !loadout.freeBurn;
+
+  TableView get view =>
+      TableView(hand: hand, peek: peek, unseen: unseen, deckLeft: deckLeft, mask: openMask, last: last);
 
   /// Burn [card] from the hand: the top deck card takes its place. With the
   /// Clean Burn perk the third burn's card goes under the deck instead of out
@@ -121,13 +137,16 @@ class GameState {
     }
     burnsUsed++;
     burnedThisHand = true;
+    if (rule == RuleCard.kindling) kindleThisHand += kindlePoints;
   }
 
   PlayedHand preview(List<CardId> cards) {
     final cat = scorer.cat(cards);
     final hitMask = scorer.hits(cards, cat, openMask);
-    return PlayedHand(cards, cat, scorer.pointsOf(cat),
-        bonus: scorer.bonusOf(hitMask), hits: [for (var i = 0; i < bounties.length; i++) if (hitMask & (1 << i) != 0) i]);
+    return PlayedHand(cards, cat, scorer.handPoints(cards, cat, last),
+        bonus: scorer.bonusOf(hitMask),
+        hits: [for (var i = 0; i < bounties.length; i++) if (hitMask & (1 << i) != 0) i],
+        kindle: kindleThisHand);
   }
 
   /// Play cards from the hand, keep the rest, draw back up to 7.
@@ -147,6 +166,7 @@ class GameState {
     _deck = _deck.sublist(drawN);
     hand = [...keep, ...draw];
     burnedThisHand = false;
+    kindleThisHand = 0;
     return result;
   }
 
@@ -162,7 +182,7 @@ class GameState {
         rng: rng,
         samples: samples,
         canBurn: canBurn,
-        burnCost: nextBurnCosts ? paidBurnCost : freeBurnCost,
+        burnCost: (nextBurnCosts ? paidBurnCost : freeBurnCost) - (rule == RuleCard.kindling ? kindlePoints : 0),
         burnKeepsDeck: burnsUsed >= freeBurns && loadout.freeBurn,
       );
 
@@ -199,7 +219,7 @@ List<int> parRun(int seed, RuleCard? rule, {Loadout loadout = Loadout.none, int 
 int greedyFor(int seed, RuleCard? rule) {
   final g = GameState(seed: seed, rule: rule);
   while (!g.isOver) {
-    final opts = optionsFor(g.hand, g.scorer, g.openMask);
+    final opts = optionsFor(g.hand, g.scorer, g.openMask, g.last);
     var best = opts.first;
     for (final o in opts) {
       if (o.now > best.now) best = o;

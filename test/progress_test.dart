@@ -87,7 +87,7 @@ void main() {
 
     test('ranking up unlocks rewards in order', () {
       final p = Progress();
-      expect(p.rules, RuleCard.classic);
+      expect(p.rules, RuleCard.starter);
       expect(p.perks, Perk.starter);
       expect(p.owns(TableTheme.teal), isTrue);
       expect(p.owns(TableTheme.claret), isFalse);

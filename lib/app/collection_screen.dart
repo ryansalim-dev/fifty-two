@@ -132,8 +132,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       style: const TextStyle(color: Palette.brass, fontSize: 13, fontWeight: FontWeight.w700)),
                 ],
                 const SizedBox(height: 16),
-                _Heading('RULE CARDS', 'Unlocked rules are dealt in tours and practice. The daily deal keeps the classic two.'),
-                for (final r in RuleCard.values) _ListItem(item: r, title: r.title, text: r.text, owned: p.owns(r)),
+                _Heading('RULE CARDS', 'Your rule cards are dealt in tours and practice. The daily deal keeps the classic two.'),
+                for (final r in [...RuleCard.starter, ...RuleCard.values.where((r) => !RuleCard.starter.contains(r))])
+                  _ListItem(item: r, title: r.title, text: r.text, owned: p.owns(r)),
                 const SizedBox(height: 16),
                 _Heading('TOUR PERKS', 'Unlocked perks can be offered from your next tour on.'),
                 for (final k in Perk.values) _ListItem(item: k, title: k.title, text: k.text, owned: p.owns(k)),

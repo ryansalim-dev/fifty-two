@@ -26,7 +26,7 @@ import 'widgets.dart';
 /// A practice deal from a random seed, with a rule card from those unlocked.
 Deal randomPractice() {
   final seed = math.Random().nextInt(900000) + 100000;
-  final rules = Save.ready ? Save.instance.progress.rules : RuleCard.classic;
+  final rules = Save.ready ? Save.instance.progress.rules : RuleCard.starter;
   return practiceDeal(seed, rules[seed % rules.length]);
 }
 

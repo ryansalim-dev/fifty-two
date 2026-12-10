@@ -128,14 +128,47 @@ def make_bounties(seed, n=3, mult=1.0):
 
 
 # ---------------------------------------------------------------- scoring with state
-# state = (chain, levels tuple(len 10), open bounty mask)
+# state = (chain, levels tuple(len 10), open bounty mask, last hand's category index)
+
+# Rule cards (one per deal). The first six are in the game; the rest are candidates.
+STATEFUL = {"climb", "no_repeat"}
+
+
+def rule_points(rule, cat, five, last, base, cfg):
+    if rule is None:
+        return base
+    if rule == "flush_double" and cat == "flush":
+        return base * 2
+    if rule == "pairs_zero" and cat == "pair":
+        return 0
+    if rule == "straight_double" and cat == "straight":
+        return base * 2
+    if rule == "trips_double" and cat == "trips":
+        return base * 2
+    if rule == "full_house_double" and cat == "fullhouse":
+        return base * 2
+    if rule == "slim" and cat in ("pair", "twopair"):
+        return 0
+    if rule == "face_value":  # every J, Q, K played adds points
+        return base + cfg.get("face_pts", 2) * sum(1 for c in five if 11 <= c[0] <= 13)
+    if rule == "climb":  # a hand that outranks the last one scores double
+        return base * 2 if CAT_IDX[cat] > last else base
+    if rule == "no_repeat":  # the same hand type twice in a row scores zero
+        return 0 if CAT_IDX[cat] == last and cat != "high" else base
+    if rule == "low_tide":  # every card 9 or lower: double
+        return base * 2 if all(c[0] <= cfg.get("low_max", 9) for c in five) else base
+    if rule == "junk":  # a high-card hand scores something
+        return cfg.get("junk_pts", 8) if cat == "high" else base
+    return base
+
 
 def score_play(five, state, cfg, bounties):
     cat = category(five)
-    chain, levels, mask = state
+    chain, levels, mask, last = state
     base = BASE[cat]
     if cfg.get("flush_double") and cat == "flush":
         base *= 2
+    base = rule_points(cfg.get("rule"), cat, five, last, base, cfg)
     mult = 1.0
     qualifies = CAT_IDX[cat] >= CAT_IDX["twopair"]
     if cfg.get("chain") and qualifies:
@@ -154,7 +187,7 @@ def score_play(five, state, cfg, bounties):
         lv = list(levels)
         lv[CAT_IDX[cat]] += 1
         levels = tuple(lv)
-    return pts, cat, (new_chain, levels, new_mask)
+    return pts, cat, (new_chain, levels, new_mask, CAT_IDX[cat] if cfg.get("rule") in STATEFUL else 0)
 
 
 class Ctx:
@@ -237,8 +270,9 @@ def play_run(seed, strat, cfg, samples=10, cost_free=2.0, cost_paid=14.0):
     ctx = Ctx(cfg, bounties)
     blind = Ctx({k: v for k, v in cfg.items() if k in ("flush_double",)}, ())  # for the old planner
     hand, deck = deck[:7], deck[7:]
-    state = (0, (0,) * 10, (1 << len(bounties)) - 1)
+    state = (0, (0,) * 10, (1 << len(bounties)) - 1, 0)
     total, cats, burns = 0, [], 0
+    BP = cfg.get("burn_pts", 0)
     log = {"live": [], "diff": 0, "turns": 0, "burn_turns": []}
 
     def greedy_pick(h, st):
@@ -263,7 +297,7 @@ def play_run(seed, strat, cfg, samples=10, cost_free=2.0, cost_paid=14.0):
                 for i in range(len(hand)):
                     h2 = hand[:i] + hand[i + 1:] + [top]
                     g2, pk = greedy_pick(h2, state)
-                    if g2 > g:
+                    if g2 + BP > g:
                         g, burn_idx, (play, kept) = g2, i, pk
 
         elif strat == "instinct":
@@ -282,7 +316,7 @@ def play_run(seed, strat, cfg, samples=10, cost_free=2.0, cost_paid=14.0):
                 top = deck[0]
                 for i in range(len(hand)):
                     v2, pk = ivalue(hand[:i] + hand[i + 1:] + [top])
-                    if v2 >= v + 3:
+                    if v2 + BP >= v + 3:
                         v, burn_idx, (play, kept) = v2, i, pk
 
         else:  # planner / expert
@@ -296,16 +330,16 @@ def play_run(seed, strat, cfg, samples=10, cost_free=2.0, cost_paid=14.0):
                 draws = [known] if unknown_n == 0 else [known + brng.sample(pool, unknown_n) for _ in range(samples)]
                 vals = []
                 for play, kept in plays_of(h):
-                    p, cat, st2 = use.play(play, state if use is ctx else (0, (0,) * 10, 0))
+                    p, cat, st2 = use.play(play, state if use is ctx else (0, (0,) * 10, 0, 0))
                     if use is not ctx:
-                        st2 = (0, (0,) * 10, 0)
+                        st2 = (0, (0,) * 10, 0, 0)
                     ev = sum(use.best(kept + d, st2) for d in draws) / len(draws) if draw_n else 0
                     vals.append((p + ev - burn_cost, play, kept))
                 return vals
 
             allv = [(v, p, k, None) for v, p, k in evaluate(hand, deck, 0)]
             if can_burn and strat == "expert":
-                cost = cost_free if burns < 2 else cost_paid
+                cost = (cost_free if burns < 2 else cost_paid) - BP
                 top, rest = deck[0], deck[1:]
                 for i in range(len(hand)):
                     h2 = hand[:i] + hand[i + 1:] + [top]
@@ -327,6 +361,7 @@ def play_run(seed, strat, cfg, samples=10, cost_free=2.0, cost_paid=14.0):
             deck = deck[1:]
             hand = hand[:burn_idx] + hand[burn_idx + 1:] + [top]
             burns += 1
+            total += BP
             log["burn_turns"].append(turn)
 
         p, cat, state = ctx.play(play, state)
@@ -368,6 +403,28 @@ CONFIGS = {
 
 
 PERK_BASE = {"burn": 1, "bounties": 1}
+RULE_CFGS = {
+    "none": {},
+    "flush_double": {"rule": "flush_double"},
+    "pairs_zero": {"rule": "pairs_zero"},
+    "straight_double": {"rule": "straight_double"},
+    "trips_double": {"rule": "trips_double"},
+    "full_house_double": {"rule": "full_house_double"},
+    "slim": {"rule": "slim"},
+    "face_value": {"rule": "face_value"},
+    "climb": {"rule": "climb"},
+    "no_repeat": {"rule": "no_repeat"},
+    "low_tide": {"rule": "low_tide"},
+    "junk": {"rule": "junk"},
+    "open_deck": {"rule": "open_deck", "peek": 5, "burn": 0},
+    "kindling": {"rule": "kindling", "burn_pts": 4},
+}
+TUNE_CFGS = {
+    "face_value_3": {"rule": "face_value", "face_pts": 3},
+    "kindling_6": {"rule": "kindling", "burn_pts": 6},
+    "open_deck_4": {"rule": "open_deck", "peek": 4, "burn": 0},
+    "open_deck_5_b1": {"rule": "open_deck", "peek": 5, "burn_cap": 1},
+}
 PERKS = {
     "none": {},
     "peek+1": {"peek": 4},
@@ -380,9 +437,14 @@ PERKS = {
 
 
 def main():
+    global CONFIGS
     if os.environ.get("PERKS"):
-        global CONFIGS
         CONFIGS = {k: {**PERK_BASE, **v} for k, v in PERKS.items()}
+    if os.environ.get("RULES"):
+        CONFIGS = {k: {**PERK_BASE, **v} for k, v in (TUNE_CFGS if os.environ.get("TUNE") else RULE_CFGS).items()}
+        if os.environ.get("EXTRA"):
+            extra = json.loads(os.environ["EXTRA"])
+            CONFIGS = {k: {**v, **extra.get(k, {})} for k, v in CONFIGS.items()}
     here = os.path.dirname(os.path.abspath(__file__))
     n = int(os.environ.get("N", 300))
     only = os.environ.get("ONLY")

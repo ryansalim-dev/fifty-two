@@ -11,6 +11,9 @@ class PlayOption {
 
   /// Points now, bounties included.
   final int now;
+
+  /// Bounty rewards in [now].
+  int bountyIn(Scorer sc) => sc.bonusOf(hitMask);
   final HandCat cat;
 
   /// Bounties this play pays.
@@ -48,6 +51,7 @@ class TableView {
     required this.unseen,
     required this.deckLeft,
     this.mask = 0,
+    this.last = 0,
   });
   final List<CardId> hand;
   final List<CardId> peek;
@@ -56,11 +60,14 @@ class TableView {
 
   /// Open bounties.
   final int mask;
+
+  /// What the last hand left to beat ([Scorer.nextLast]).
+  final int last;
 }
 
 int playCountFor(int handLen) => handLen < 5 ? handLen : 5;
 
-List<PlayOption> optionsFor(List<CardId> hand, Scorer sc, [int mask = 0]) {
+List<PlayOption> optionsFor(List<CardId> hand, Scorer sc, [int mask = 0, int last = 0]) {
   final n = playCountFor(hand.length);
   final table = hand.length == 7 && n == 5 ? combos7 : combos(hand.length, n);
   return [
@@ -73,7 +80,7 @@ List<PlayOption> optionsFor(List<CardId> hand, Scorer sc, [int mask = 0]) {
         ];
         final cat = sc.cat(play);
         final hits = mask == 0 ? 0 : sc.hits(play, cat, mask);
-        return PlayOption(play, keep, sc.pointsOf(cat) + sc.bonusOf(hits), cat, hits);
+        return PlayOption(play, keep, sc.handPoints(play, cat, last) + sc.bonusOf(hits), cat, hits);
       }()
   ];
 }
@@ -110,10 +117,11 @@ List<OptionOdds> evaluate({
   required int deckLeft,
   required Scorer sc,
   int mask = 0,
+  int last = 0,
   double cost = 0,
   bool withCats = false,
 }) {
-  final opts = optionsFor(hand, sc, mask);
+  final opts = optionsFor(hand, sc, mask, last);
   final draws = drawsFor(known: known, futures: futures, deckLeft: deckLeft, keepLen: opts.first.keep.length);
   if (draws.isEmpty) {
     return [for (final o in opts) OptionOdds(o, 0, const {}, cost: cost)];
@@ -121,13 +129,14 @@ List<OptionOdds> evaluate({
   final out = <OptionOdds>[];
   for (final o in opts) {
     final m2 = mask & ~o.hitMask;
+    final l2 = sc.nextLast(o.cat);
     var sum = 0;
     final cats = <HandCat, double>{};
     for (final d in draws) {
       final next = [...o.keep, ...d];
-      sum += sc.bestOf(next, m2);
+      sum += sc.bestOf(next, m2, l2);
       if (withCats) {
-        final c = sc.bestCatOf(next, m2);
+        final c = sc.bestCatOf(next, m2, l2);
         cats[c] = (cats[c] ?? 0) + 1 / draws.length;
       }
     }
@@ -151,6 +160,7 @@ List<OptionOdds> rankOptions({
       deckLeft: view.deckLeft,
       sc: sc,
       mask: view.mask,
+      last: view.last,
       withCats: withCats,
     );
 
@@ -191,7 +201,13 @@ Move bestMove({
   consider(
       null,
       evaluate(
-          hand: view.hand, known: view.peek, futures: futures, deckLeft: view.deckLeft, sc: sc, mask: view.mask));
+          hand: view.hand,
+          known: view.peek,
+          futures: futures,
+          deckLeft: view.deckLeft,
+          sc: sc,
+          mask: view.mask,
+          last: view.last));
   if (canBurn && view.peek.isNotEmpty) {
     final top = view.peek.first;
     final known = view.peek.sublist(1);
@@ -201,7 +217,14 @@ Move bestMove({
       consider(
           c,
           evaluate(
-              hand: h2, known: known, futures: futures, deckLeft: left, sc: sc, mask: view.mask, cost: burnCost));
+              hand: h2,
+              known: known,
+              futures: futures,
+              deckLeft: left,
+              sc: sc,
+              mask: view.mask,
+              last: view.last,
+              cost: burnCost));
     }
   }
   return best!;

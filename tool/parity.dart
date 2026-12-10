@@ -23,6 +23,10 @@ void main() {
         'greedy ${greedyFor(s, RuleCard.flushDouble)}');
   }
   print('perks ${parRun(7, RuleCard.pairsZero, loadout: Loadout(Perk.values.toSet()))}');
+  for (final rule in [RuleCard.faceValue, RuleCard.climber, RuleCard.openBook, RuleCard.kindling]) {
+    final g = parGame(2026121000, rule);
+    print('rule ${rule.name} ${[for (final h in g.history) h.points]} burns ${g.burnsUsed} greedy ${greedyFor(2026121000, rule)}');
+  }
   final t = Tour(seed: 123456);
   print('tour ${[for (var i = 0; i < tourLength; i++) '${t.dealSeed(i)}/${t.ruleFor(i).name}']} offer ${t.offer()}');
   for (var d = 28; d <= 30; d++) {

@@ -20,24 +20,47 @@ enum HandCat {
 }
 
 /// Rule cards: one per deal. The first two are the playtest's and the only
-/// ones the daily deal uses; the rest are unlocked by table rank and join
-/// tour and practice deals (see progress.dart).
+/// ones the daily deal uses. The [starter] set is everyone's from the start;
+/// the rest are unlocked by table rank (see progress.dart). Starter and
+/// unlocked cards are dealt in tours and practice.
+///
+/// The last four change decisions rather than one hand type's points
+/// (tuned in playtest/sim2.py, `RULES=1`): Face Value makes the kickers you
+/// play matter, Climber makes the order of your hands matter, Open Book
+/// trades burns for sight, and Kindling makes burning pay.
 enum RuleCard {
   flushDouble('Flush Fever', 'Flushes score double', 'flush_double'),
   pairsZero('Pairs Are Cheap', 'Pairs score zero', 'pairs_zero'),
   straightDouble('Straight Shooter', 'Straights score double', 'straight_double'),
   tripsDouble('Set Piece', 'Three of a kind scores double', 'trips_double'),
   fullHouseDouble('Crowded House', 'Full houses score double', 'full_house_double'),
-  slim('Slim Pickings', 'Pairs and two pair score zero', 'slim');
+  slim('Slim Pickings', 'Pairs and two pair score zero', 'slim'),
+  faceValue('Face Value', 'Every J, Q and K played +2', 'face_value'),
+  climber('Climber', 'Beat your last hand\'s type: x2', 'climb'),
+  openBook('Open Book', 'See the next 5, only 1 burn', 'open_deck'),
+  kindling('Kindling', 'Every burn scores +4', 'kindling');
 
   const RuleCard(this.title, this.text, this.simKey);
   final String title;
   final String text;
   final String simKey;
 
-  /// The two rule cards everyone starts with. The daily deal alternates them.
+  /// The two rule cards the daily deal alternates.
   static const classic = [flushDouble, pairsZero];
+
+  /// The rule cards everyone starts with.
+  static const starter = [flushDouble, pairsZero, faceValue, climber, openBook, kindling];
 }
+
+/// Face Value: points for each J, Q and K in a played hand.
+const int facePoints = 2;
+
+/// Kindling: points for each burn, paid with the hand that follows it.
+const int kindlePoints = 4;
+
+/// Open Book: peek cards on top of the usual, and the burn limit.
+const int openBookExtraPeek = 2;
+const int openBookBurns = 1;
 
 bool _isStraight(List<int> ranks) {
   // A plays high or low; no wrap-around (the playtest cut wrap straights).
@@ -159,8 +182,9 @@ class Scorer {
   final List<Bounty> bounties;
 
   final Map<int, HandCat> _catCache = {};
-  // One best-score cache per open-bounty mask: a card key already uses up to
-  // 52 bits, so the mask can't be packed into it on the web.
+  // One best-score cache per open-bounty mask and last hand (mask * 16 +
+  // last): a card key already uses up to 52 bits, so they can't be packed
+  // into it on the web.
   final Map<int, Map<int, int>> _bestCache = {};
 
   // Card sets keyed by a sum of powers of two: exact on the web up to 2^52.
@@ -188,8 +212,28 @@ class Scorer {
   int pointsOf(HandCat c) =>
       points(c, rule, flushFever: flushFever, straightEdge: straightEdge, fullBoat: fullBoat, pocketChange: pocketChange);
 
+  /// Hand points with the rule cards that look at the cards played (Face
+  /// Value) or at the last hand (Climber). [last] is [nextLast] of the hand
+  /// played before, 0 at the start of the deck.
+  int handPoints(List<CardId> five, HandCat c, [int last = 0]) {
+    var p = pointsOf(c);
+    if (rule == RuleCard.faceValue) {
+      for (final x in five) {
+        final r = rankOf(x);
+        if (r >= 11 && r <= 13) p += facePoints;
+      }
+    } else if (rule == RuleCard.climber && c.index > last) {
+      p *= 2;
+    }
+    return p;
+  }
+
+  /// What a played hand leaves for the next one to beat: its category under
+  /// Climber, 0 otherwise (so the caches stay shared).
+  int nextLast(HandCat c) => rule == RuleCard.climber ? c.index : 0;
+
   /// Hand points only, no bounties.
-  int score(List<CardId> five) => pointsOf(cat(five));
+  int score(List<CardId> five, [int last = 0]) => handPoints(five, cat(five), last);
 
   /// Bounties in [mask] that this play would pay, as a mask.
   int hits(List<CardId> five, HandCat c, int mask) {
@@ -209,39 +253,39 @@ class Scorer {
   }
 
   /// Points for a play including any bounties it pays.
-  int value(List<CardId> five, int mask) {
+  int value(List<CardId> five, int mask, [int last = 0]) {
     final c = cat(five);
-    final p = pointsOf(c);
+    final p = handPoints(five, c, last);
     if (mask == 0) return p;
     return p + bonusOf(hits(five, c, mask));
   }
 
   /// Best value from any 5 of [cards] (all of them if 5 or fewer).
-  int bestOf(List<CardId> cards, [int mask = 0]) {
+  int bestOf(List<CardId> cards, [int mask = 0, int last = 0]) {
     if (cards.isEmpty) return 0;
-    if (cards.length <= 5) return value(cards, mask);
-    final cache = _bestCache.putIfAbsent(mask, () => {});
+    if (cards.length <= 5) return value(cards, mask, last);
+    final cache = _bestCache.putIfAbsent(mask * 16 + last, () => {});
     final key = keyOf(cards);
     final hit = cache[key];
     if (hit != null) return hit;
     final table = cards.length == 7 ? combos7 : (cards.length == 6 ? combos6 : combos(cards.length, 5));
     var best = -1000000; // not `-1 << 30`: on the web that is a large positive number
     for (final idx in table) {
-      final s = value([for (final i in idx) cards[i]], mask);
+      final s = value([for (final i in idx) cards[i]], mask, last);
       if (s > best) best = s;
     }
     cache[key] = best;
     return best;
   }
 
-  HandCat bestCatOf(List<CardId> cards, [int mask = 0]) {
+  HandCat bestCatOf(List<CardId> cards, [int mask = 0, int last = 0]) {
     if (cards.length <= 5) return cards.isEmpty ? HandCat.high : cat(cards);
     final table = cards.length == 7 ? combos7 : combos(cards.length, 5);
     var best = HandCat.high;
     var bestPts = -1;
     for (final idx in table) {
       final five = [for (final i in idx) cards[i]];
-      final s = value(five, mask);
+      final s = value(five, mask, last);
       if (s > bestPts) {
         bestPts = s;
         best = cat(five);

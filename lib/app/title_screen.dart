@@ -26,9 +26,12 @@ Deal _dailyIsolate(DateTime d) => dailyDeal(d);
 Future<Deal> loadDaily(DateTime d) => compute(_dailyIsolate, DateTime(d.year, d.month, d.day));
 
 class TitleScreen extends StatefulWidget {
-  const TitleScreen({super.key, this.today, this.showHowTo = false, this.showWelcome = false});
+  const TitleScreen({super.key, this.today, this.showHowTo = false, this.showWelcome = false, this.howToPage = 0});
   final DateTime? today;
   final bool showHowTo;
+
+  /// The how-to page to open on (screenshot scenes).
+  final int howToPage;
 
   /// First launch: offer the guided first deal.
   final bool showWelcome;
@@ -184,6 +187,7 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
           ),
           if (_howTo)
             HowToPlay(
+              initialPage: widget.howToPage,
               onDone: () {
                 Save.instance.markSeenHowTo();
                 setState(() => _howTo = false);

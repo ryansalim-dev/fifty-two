@@ -72,7 +72,7 @@ enum Milestone {
 }
 
 /// Everything that unlocks, in the order a typical player meets it. The
-/// teal table, violet back, both classic rule cards and the five starting
+/// teal table, violet back, the six starter rule cards and the five starting
 /// perks are free.
 const List<Reward> rewards = [
   Reward.rule(RuleCard.straightDouble, level: 2),
@@ -161,7 +161,7 @@ class Progress {
   bool unlocked(Reward r) => r.level != null ? level >= r.level! : feats.contains(r.milestone);
 
   bool _free(Object o) =>
-      o == TableTheme.teal || o == CardBack.violet || RuleCard.classic.contains(o) || Perk.starter.contains(o);
+      o == TableTheme.teal || o == CardBack.violet || RuleCard.starter.contains(o) || Perk.starter.contains(o);
 
   bool owns(Object item) {
     if (_free(item)) return true;

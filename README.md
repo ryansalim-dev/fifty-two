@@ -28,6 +28,14 @@ You hold 7 cards and can see the next 3 in the deck. Each turn you play 5 of you
 |---|---|---|
 | ![](docs/screenshots/16_stats.jpg) | ![](docs/screenshots/17_calendar.jpg) | ![](docs/screenshots/18_new_perks.jpg) |
 
+| Climber: a pair after quads won't climb | Face Value: kickers pay | Open Book: next 5, 1 burn |
+|---|---|---|
+| ![](docs/screenshots/19_rule_climber.jpg) | ![](docs/screenshots/20_rule_faceValue.jpg) | ![](docs/screenshots/21_rule_openBook.jpg) |
+
+| Kindling: burns pay | How to play: rule cards | |
+|---|---|---|
+| ![](docs/screenshots/22_rule_kindling.jpg) | ![](docs/screenshots/23_howto_rules.jpg) | |
+
 ![All 52 faces and the back](docs/screenshots/sheet.png)
 
 Screenshots come from throwaway, headless simulators (created, booted, shot with `tool/sim_shots.sh`, then deleted): iPhone 17 Pro and iPhone 18 Pro Max. Layout is also checked on an iPhone SE (3rd generation); `docs/qa/` has before/after shots of the fixes.
@@ -48,7 +56,16 @@ Screenshots come from throwaway, headless simulators (created, booted, shot with
   | Any full house | +30 |
 
   A bounty greys out ("out of reach") as soon as the hand plus the deck can no longer make it. The deck tracker (tap the odds panel) shows every card still to come.
-- **Rule card**: one per deal. Everyone starts with *Flush Fever* (flushes x2) and *Pairs Are Cheap* (pairs score zero), and the daily deal always alternates those two by date. Four more unlock by rank and join tour and practice deals: *Straight Shooter* (straights x2), *Set Piece* (three of a kind x2), *Crowded House* (full houses x2) and *Slim Pickings* (pairs and two pair score zero). Par is always the bot playing the same rule, so every rule card is fair.
+- **Rule card**: one per deal. Everyone starts with six: *Flush Fever* (flushes x2) and *Pairs Are Cheap* (pairs score zero), which the daily deal alternates by date, plus four that change how you play rather than what one hand is worth:
+
+  | Rule card | Effect | What it changes |
+  |---|---|---|
+  | Face Value | every J, Q and K played scores +2 | the kickers you play: dump faces with a pair, keep low cards for straights |
+  | Climber | a hand whose type beats your last hand's scores x2 (a high-card hand resets the ladder) | the order you play hands in: pair, then two pair, then trips... |
+  | Open Book | the peek shows 5 cards, but only 1 burn | sight for flexibility: plan two hands ahead instead of fixing the deck |
+  | Kindling | every burn scores +4, paid with the next hand | burning becomes points: the 3rd, costly burn is worth a look |
+
+  Four more unlock by rank and join tour and practice deals: *Straight Shooter* (straights x2), *Set Piece* (three of a kind x2), *Crowded House* (full houses x2) and *Slim Pickings* (pairs and two pair score zero). Par is always the bot playing the same rule, so every rule card is fair.
 - **Par**: the par bot's score on this exact deal (see below). The HUD shows par pace hand by hand.
 - **Daily deal**: one shared deal per local date, no perks. Deals are curated: the first seed for the date whose par falls in a mid band is used.
 - **Tour**: 8 deals in a row. Tour par is the bot's score times 0.70 on deal 1, rising by 0.065 each deal (1.155 on deal 8). Beat it to go on and pick 1 of 2 perks for the rest of the tour; miss it and the tour ends. Perks:
@@ -123,7 +140,7 @@ test/tutorial_test.dart      the guided deal's burn reaches a bounty
 test/progress_test.dart      new rules and perks, tour pools and old saves, ranks and unlocks,
                              streaks, stats, save migration
 tool/parity.dart             VM vs JS digest of deals, bounties, tours and pars
-tool/bands.dart              par distribution per rule card (daily par bands)
+tool/bands.dart              par, luck CV and greedy gap per rule card (daily par bands)
 tool/tour_sim.dart           how far the bot gets through tours (tour par tuning)
 tool/tutorial_seed.dart      finds deals that fit the guided first deal
 tool/make_sounds.py          synthesizes every sound and the music
@@ -157,5 +174,23 @@ diff /tmp/vm.txt /tmp/js.txt
 ## Numbers
 
 Par is sim2.py's "expert" bot ported to Dart: each turn it weighs no burn against burning each held card (a burn costs it 2 points when free, 14 when it would shorten the last hand), with one hand of lookahead (10 sampled futures) and bounties counted in. Unlike sim2.py it never peeks at the card a burn would reveal. On 400 deals it averages 135 with no rule card (sim2.py's expert: 129 on burn + bounties), burns 2.4 times and hits 1.8 bounties per deal; greedy play averages 60. It takes about 19 ms per deal on the Dart VM. The daily par bands are 132 to 220 for Flush Fever and 115 to 180 for Pairs Are Cheap (30th to 90th percentile).
+
+Rule cards (`dart run tool/bands.dart 300`; "cv" is the spread of par across deals, the luck of the deal; "beats greedy" is how often par beats playing the best hand on screen every turn):
+
+| Rule | Par mean | CV | Greedy mean | Par beats greedy |
+|---|---|---|---|---|
+| none | 137 | 0.27 | 59 | 96% |
+| Flush Fever | 157 | 0.30 | 65 | 98% |
+| Pairs Are Cheap | 132 | 0.29 | 48 | 96% |
+| Straight Shooter | 155 | 0.25 | 65 | 97% |
+| Set Piece | 148 | 0.25 | 64 | 97% |
+| Crowded House | 168 | 0.31 | 66 | 96% |
+| Slim Pickings | 124 | 0.30 | 38 | 98% |
+| Face Value | 160 | 0.23 | 86 | 96% |
+| Climber | 209 | 0.27 | 92 | 96% |
+| Open Book | 142 | 0.24 | 59 | 98% |
+| Kindling | 145 | 0.25 | 59 | 98% |
+
+The four decision cards were picked from seven candidates in `playtest/sim2.py` (`RULES=1 N=300 STRATS=greedy,instinct,expert python3 sim2.py`, then `analyze2.py`). Cut: *No Repeats* (same hand type twice in a row scores zero: too close to Climber), *Low Tide* (all cards 9 or lower x2: luck CV 0.33) and *Junk Mail* (high card scores 8: greedy play caught up, skill gap 0.99 sd). Open Book was tried at peek 4 with no burns and peek 5 with none; peek 5 with one burn left the most close calls per turn (4.8 options within 10% of the best).
 
 Tour tuning (`tool/tour_sim.dart`, 100 tours, bot taking the first perk offered): the bot clears all 8 deals 39% of the time, never misses deal 1, and is out by deal 3 about 17% of the time; a human below the bot will usually end a tour somewhere in the middle.

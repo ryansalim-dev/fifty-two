@@ -88,6 +88,20 @@ class _Seeded extends StatelessWidget {
 /// Scripted states for the README screenshots.
 Widget sceneFor(String scene, DateTime date) {
   void after(double s, void Function() f) => Future<void>.delayed(Duration(milliseconds: (s * 1000).round()), f);
+  // rule_<name>: a practice deal under that rule card, a few hands in, with
+  // the best play picked (Kindling burns first).
+  final ruleScene = scene.startsWith('rule_') ? RuleCard.values.asNameMap()[scene.substring(5)] : null;
+  if (ruleScene != null) {
+    return GameScreen(
+      mode: GameMode.practice,
+      deal: practiceDeal(424242, ruleScene),
+      onReady: (g, s) {
+        after(1.0, () => g.autoplay(3));
+        if (ruleScene == RuleCard.kindling) after(1.5, () => g.burnCard(g.state.hand[2]));
+        after(2.2, () => g.selectCards(g.bestPlay));
+      },
+    );
+  }
   switch (scene) {
     case 'title':
       return TitleScreen(today: date);
@@ -140,6 +154,8 @@ Widget sceneFor(String scene, DateTime date) {
       return GameScreen(mode: GameMode.tour, tour: t, onReady: (g, s) => after(1.2, () => g.autoplay(2)));
     case 'howto':
       return TitleScreen(today: date, showHowTo: true);
+    case 'howto_rules':
+      return TitleScreen(today: date, showHowTo: true, howToPage: 4);
     case 'welcome':
       return TitleScreen(today: date, showWelcome: true);
     case 'tut_hand':

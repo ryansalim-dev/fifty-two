@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../art/card_art.dart';
 import '../art/palette.dart';
+import '../art/rule_art.dart';
 import '../art/table.dart';
 import '../engine/cards.dart';
+import '../engine/scoring.dart';
 import 'widgets.dart';
 
 class _Page {
@@ -86,6 +88,25 @@ final _pages = <_Page>[
     },
   ),
   _Page(
+    'Read the rule card',
+    'Every deal has one rule card. Some boost a hand, like Flush Fever. Others change how you play: Climber doubles a hand that beats your last one, Face Value pays for each J, Q and K you play, Open Book shows 5 cards but allows 1 burn, Kindling pays for burns.',
+    (c, s) {
+      const shown = [RuleCard.flushDouble, RuleCard.climber, RuleCard.faceValue, RuleCard.openBook];
+      for (var i = 0; i < shown.length; i++) {
+        final r = Rect.fromLTWH(s.width / 2 - 149 + i * 76, 22, 70, 100);
+        final rr = RRect.fromRectAndRadius(r, const Radius.circular(9));
+        c.drawRRect(rr, Paint()..color = const Color(0xFF2C2010));
+        c.drawRRect(
+            rr.deflate(3),
+            Paint()
+              ..color = Palette.brass
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1);
+        RuleArt.icon(c, shown[i], r.center - const Offset(0, 6), s: 0.85);
+      }
+    },
+  ),
+  _Page(
     'Beat par',
     'Par is what our bot scores on this exact deal. The daily deal is the same for everyone today: beat par and share your grid.',
     (c, s) => Emblem.draw(c, Offset(s.width / 2, 70), 44),
@@ -105,10 +126,13 @@ final _pages = <_Page>[
   ),
 ];
 
-/// Six illustrated pages of rules. Used from the title screen and in game.
+/// Seven illustrated pages of rules. Used from the title screen and in game.
 class HowToPlay extends StatefulWidget {
-  const HowToPlay({super.key, required this.onDone, this.onTutorial});
+  const HowToPlay({super.key, required this.onDone, this.onTutorial, this.initialPage = 0});
   final VoidCallback onDone;
+
+  /// The page to open on (screenshot scenes).
+  final int initialPage;
 
   /// Offers the guided first deal on the last page (from the title screen).
   final VoidCallback? onTutorial;
@@ -118,8 +142,8 @@ class HowToPlay extends StatefulWidget {
 }
 
 class _HowToPlayState extends State<HowToPlay> {
-  final _ctrl = PageController();
-  int _page = 0;
+  late final _ctrl = PageController(initialPage: widget.initialPage);
+  late int _page = widget.initialPage;
 
   @override
   Widget build(BuildContext context) {

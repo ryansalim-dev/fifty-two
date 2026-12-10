@@ -473,7 +473,11 @@ class FiftyTwoGame extends FlameGame {
       world.add(Ring(incoming.position.clone(), color: Palette.ember, maxR: 40));
     }
     Haptics.medium();
-    _say(costs ? 'Burned ${cardLabel(card)}: the last hand is now short' : 'Burned ${cardLabel(card)}, took ${cardLabel(top)}');
+    _say(costs
+        ? 'Burned ${cardLabel(card)}: the last hand is now short'
+        : state.kindleThisHand > 0
+            ? 'Kindling +$kindlePoints: burned ${cardLabel(card)}, took ${cardLabel(top)}'
+            : 'Burned ${cardLabel(card)}, took ${cardLabel(top)}');
     _sync();
     if (_step == _T.burn) {
       coach.hide();
@@ -532,6 +536,10 @@ class FiftyTwoGame extends FlameGame {
           }
           if (big) _shake = 1;
           big ? Haptics.heavy() : Haptics.medium();
+          if (result.kindle > 0) {
+            world.add(FloatText('KINDLING +${result.kindle}', Vector2(w / 2, stageY + 40),
+                color: Palette.emberHot, fontSize: 16, boundsWidth: w));
+          }
           for (var k = 0; k < result.hits.length; k++) {
             final bi = result.hits[k];
             final chip = _bountyChipCentre(bi);
@@ -920,7 +928,7 @@ class FiftyTwoGame extends FlameGame {
       badge.paint(c, Offset(br.center.dx - badge.width / 2, br.center.dy - badge.height / 2));
     }
     // Burns left: three flames under the deck.
-    for (var i = 0; i < burnCap; i++) {
+    for (var i = 0; i < state.burnLimit; i++) {
       final lit = i < state.burnsLeft;
       final costly = lit && i == state.burnsLeft - 1 && state.nextBurnCosts;
       Icons52.flame(c, Offset(dx - 16 + i * 16.0, s.y - 16), costly ? 12 : 13, lit: lit, flicker: _clock + i);
@@ -1050,7 +1058,7 @@ class FiftyTwoGame extends FlameGame {
             TextStyle(color: hd.bonus > 0 ? Palette.bounty : Palette.ink, fontSize: 13, fontWeight: FontWeight.w900));
         p.paint(c, Offset(r.left + (slotW - p.width) / 2, 18));
       } else {
-        final last = i == handsPerDeck - 1 && state.burnsUsed >= burnCap && !state.loadout.freeBurn;
+        final last = i == handsPerDeck - 1 && state.lastHandShort;
         final n = layoutText(last ? '${i + 1}·4' : '${i + 1}',
             TextStyle(color: last ? Palette.ember : Palette.inkFaint, fontSize: 11, fontWeight: FontWeight.w800));
         n.paint(c, Offset(r.left + (slotW - n.width) / 2, (s.y - n.height) / 2));
@@ -1132,7 +1140,7 @@ class FiftyTwoGame extends FlameGame {
     }
 
     final keep = o.option.keep.map(cardLabel).join(' ');
-    final bonus = o.option.now - state.scorer.pointsOf(o.option.cat);
+    final bonus = o.option.bountyIn(state.scorer);
     final nowT = layoutText(
         '${o.option.cat.label}  ·  ${o.option.now} pts${bonus > 0 ? '  (bounty +$bonus)' : ''}',
         TextStyle(color: bonus > 0 ? Palette.bounty : Palette.ink, fontSize: 16, fontWeight: FontWeight.w900));
@@ -1223,7 +1231,12 @@ class FiftyTwoGame extends FlameGame {
           : '${_selected.length} of ${state.playCount} picked';
     } else {
       final p = state.preview(_selected);
-      text = p.bonus > 0 ? '${p.cat.label} for ${p.base} + bounty ${p.bonus}' : '${p.cat.label} for ${p.points}';
+      final climb = state.rule == RuleCard.climber && p.base > 0 && p.cat.index > state.last ? ' (climb x2)' : '';
+      text = [
+        '${p.cat.label} for ${p.base}$climb',
+        if (p.bonus > 0) 'bounty ${p.bonus}',
+        if (p.kindle > 0) 'kindling ${p.kindle}',
+      ].join(' + ');
       col = p.bonus > 0 ? Palette.bounty : Palette.ink;
     }
     final t = layoutText(text, TextStyle(color: col, fontSize: 13, fontWeight: FontWeight.w800), maxWidth: s.x, align: TextAlign.center);
@@ -1251,7 +1264,7 @@ class FiftyTwoGame extends FlameGame {
     return 'Fifty-Two · ${deal.label} · ${deal.rule.title}\n'
         '${state.total} (par ${deal.par}, ${diff >= 0 ? '+' : ''}$diff)\n'
         '$grid\n'
-        '🎯 ${state.bountiesHit}/${state.bounties.length}  🔥 ${state.burnsUsed}/$burnCap';
+        '🎯 ${state.bountiesHit}/${state.bounties.length}  🔥 ${state.burnsUsed}/${state.burnLimit}';
   }
 }
 
